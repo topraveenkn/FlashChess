@@ -7,6 +7,11 @@ import BoardThemePanel, {
   BoardThemeId,
   readInitialBoardThemeId,
 } from './components/BoardThemePanel';
+import LightingPresetPanel, {
+  LIGHTING_PRESET_OPTIONS,
+  LightingPresetId,
+  readInitialLightingPresetId,
+} from './components/LightingPresetPanel';
 
 export default function App() {
   const initializedRef = useRef(false);
@@ -20,6 +25,10 @@ export default function App() {
   const [boardThemeOpen, setBoardThemeOpen] = useState(false);
   const [activeBoardTheme, setActiveBoardTheme] = useState<BoardThemeId>(() =>
     readInitialBoardThemeId()
+  );
+  const [lightingPanelOpen, setLightingPanelOpen] = useState(false);
+  const [activeLightingPreset, setActiveLightingPreset] = useState<LightingPresetId>(() =>
+    readInitialLightingPresetId()
   );
 
   useEffect(() => {
@@ -35,6 +44,7 @@ export default function App() {
         setMusicStudioOpen(false);
         setMoveHistoryOpen(false);
         setBoardThemeOpen(false);
+        setLightingPanelOpen(false);
       }
     };
     const handleResize = () => {
@@ -219,6 +229,7 @@ export default function App() {
             onClick={() => {
               setMobileSheetOpen(false);
               setMusicStudioOpen(false);
+              setLightingPanelOpen(false);
               setBoardThemeOpen((prev) => !prev);
             }}
           >
@@ -245,6 +256,33 @@ export default function App() {
 
           <button
             type="button"
+            className={`hud-btn hud-btn-lighting ${lightingPanelOpen ? 'active' : ''}`}
+            id="btn-lighting"
+            title="Switch cathedral lighting presets (Midnight Crypt, Golden Hour, Altar Candlelight)"
+            onClick={() => {
+              setMobileSheetOpen(false);
+              setMusicStudioOpen(false);
+              setBoardThemeOpen(false);
+              setLightingPanelOpen((prev) => !prev);
+            }}
+          >
+            <span
+              className="hud-lighting-dot"
+              aria-hidden="true"
+              style={{
+                background: (() => {
+                  const p =
+                    LIGHTING_PRESET_OPTIONS.find((item) => item.id === activeLightingPreset) ||
+                    LIGHTING_PRESET_OPTIONS[0];
+                  return `radial-gradient(circle at 30% 28%, ${p.swatches[1]} 0%, ${p.swatches[2]} 52%, ${p.swatches[0]} 100%)`;
+                })(),
+              }}
+            />
+            <span>Lighting</span>
+          </button>
+
+          <button
+            type="button"
             className={`hud-btn ${moveHistoryOpen ? 'active' : ''}`}
             id="btn-move-history"
             title="Toggle Move History log in standard algebraic notation"
@@ -264,6 +302,7 @@ export default function App() {
             onClick={() => {
               setMobileSheetOpen(false);
               setBoardThemeOpen(false);
+              setLightingPanelOpen(false);
               setMusicStudioOpen((prev) => !prev);
             }}
           >
@@ -296,6 +335,13 @@ export default function App() {
         onClose={() => setBoardThemeOpen(false)}
         activeThemeId={activeBoardTheme}
         onThemeChange={setActiveBoardTheme}
+      />
+
+      <LightingPresetPanel
+        open={lightingPanelOpen}
+        onClose={() => setLightingPanelOpen(false)}
+        activePresetId={activeLightingPreset}
+        onPresetChange={setActiveLightingPreset}
       />
 
       <MusicStudioPanel

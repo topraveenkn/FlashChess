@@ -808,11 +808,13 @@ export function initWizardChess() {
 
     // Consolidated Window Point Lights (4 side-aisle + 2 end-wall lights instead of 22 separate PointLights;
     // fine local window & column raking relief is evaluated analytically in applyCathedralStoneRealismShader)
+    const sideWindowLights = [];
     for (const wz of [-8.8, 8.2]) {
       for (const sideSign of [-1, 1]) {
         const winLight = new THREE.PointLight(0x90beff, 4.2, 16.5, 1.35);
         winLight.position.set(sideSign * 5.3, 4.1, wz);
         scene.add(winLight);
+        sideWindowLights.push(winLight);
       }
     }
     const northWinLight = new THREE.PointLight(0x9bc4ff, 6.4, 20.0, 1.30);
@@ -822,6 +824,12 @@ export function initWizardChess() {
     const southWinLight = new THREE.PointLight(0xffb85c, 6.4, 20.0, 1.30);
     southWinLight.position.set(0, 5.2, 18.2);
     scene.add(southWinLight);
+
+    // Intimate overhead Altar Candlelight source (intensity=0 unless Altar Candlelight preset is active)
+    const altarCandleLight = new THREE.PointLight(0xffb552, 0, 10.5, 1.45);
+    altarCandleLight.position.set(0, 2.55, 0.25);
+    altarCandleLight.userData.baseIntensity = 0;
+    scene.add(altarCandleLight);
 
     // Impact Flash Light (kept visible=true with intensity=0 when idle so Three.js never recompiles shaders mid-attack!)
     const impactFlashLight = new THREE.PointLight(0xffb74d, 0, 6.0, 1.5);
@@ -1207,6 +1215,413 @@ export function initWizardChess() {
     applyBoardTheme(currentBoardThemeId, false);
 
     // =========================================================================
+    // Cathedral Lighting Presets & Atmospheric Mood Control
+    // =========================================================================
+    const cathedralBlueGlassMats = [];
+    const cathedralAmberGlassMats = [];
+    const sharedStoneLightingUniforms = {
+      uFireBounceScale: { value: 1.0 },
+      uWindowGrazeColor: { value: new THREE.Color(0xd6e3f5) },
+      uWindowGrazeStrength: { value: 0.95 }
+    };
+
+    const LIGHTING_PRESETS = [
+      {
+        id: 'sanctum-classic',
+        name: 'Sanctum Classic',
+        subtitle: 'Balanced Firelight & Moonlit Clerestory',
+        swatches: ['#121829', '#d4af37', '#68a8ff'],
+        background: 0x070a12,
+        fogColor: 0x080b14,
+        fogDensity: 0.015,
+        exposure: 1.24,
+        envIntensity: 0.24,
+        hemiSky: 0xd8ccb8,
+        hemiGround: 0x261d14,
+        hemiIntensity: 0.62,
+        keyColor: 0xfff0d6,
+        keyIntensity: 2.55,
+        keyPos: [3.8, 8.5, 4.2],
+        rimColor: 0xd8cbb8,
+        rimIntensity: 0.72,
+        rimPos: [-4.5, 6.0, -6.5],
+        fillColor: 0xffe4c0,
+        fillIntensity: 0.52,
+        brazierColor: 0xff8e32,
+        brazierBase: 4.35,
+        brazierGlowOpacity: 0.36,
+        fireBounceScale: 1.0,
+        altarCandleIntensity: 0.0,
+        sideWinColor: 0x90beff,
+        sideWinIntensity: 4.2,
+        northWinColor: 0x9bc4ff,
+        northWinIntensity: 6.4,
+        southWinColor: 0xffb85c,
+        southWinIntensity: 6.4,
+        blueGlassColor: 0xdbeeff,
+        blueGlassEmissive: 0x68a8ff,
+        blueGlassEmissiveIntensity: 2.65,
+        amberGlassColor: 0xffe6b8,
+        amberGlassEmissive: 0xffa033,
+        amberGlassEmissiveIntensity: 2.45,
+        windowGrazeColor: 0xd6e3f5,
+        windowGrazeStrength: 0.95
+      },
+      {
+        id: 'midnight-crypt',
+        name: 'Moody Midnight Crypt',
+        subtitle: 'Deep Sapphire Shadows & Cold Moonbeams',
+        swatches: ['#060b1c', '#7aa7ff', '#3b5fa8'],
+        background: 0x03050d,
+        fogColor: 0x040814,
+        fogDensity: 0.023,
+        exposure: 1.06,
+        envIntensity: 0.15,
+        hemiSky: 0x5474ad,
+        hemiGround: 0x0d1220,
+        hemiIntensity: 0.38,
+        keyColor: 0xa4c3ff,
+        keyIntensity: 1.75,
+        keyPos: [-3.2, 9.0, -4.8],
+        rimColor: 0x6b9eff,
+        rimIntensity: 1.22,
+        rimPos: [3.6, 6.4, -7.2],
+        fillColor: 0x415882,
+        fillIntensity: 0.26,
+        brazierColor: 0xff6b1c,
+        brazierBase: 2.15,
+        brazierGlowOpacity: 0.22,
+        fireBounceScale: 0.55,
+        altarCandleIntensity: 0.0,
+        sideWinColor: 0x5c8eff,
+        sideWinIntensity: 3.4,
+        northWinColor: 0x689cff,
+        northWinIntensity: 6.0,
+        southWinColor: 0x8f6b47,
+        southWinIntensity: 1.8,
+        blueGlassColor: 0xbdd6ff,
+        blueGlassEmissive: 0x3b78eb,
+        blueGlassEmissiveIntensity: 2.35,
+        amberGlassColor: 0xc99c72,
+        amberGlassEmissive: 0x8f4f20,
+        amberGlassEmissiveIntensity: 0.95,
+        windowGrazeColor: 0x628ee8,
+        windowGrazeStrength: 1.28
+      },
+      {
+        id: 'golden-hour',
+        name: 'Golden Hour Stained Glass',
+        subtitle: 'Radiant Amber Sunbeams & Sunlit Tracery',
+        swatches: ['#2b190d', '#ffbe55', '#f28735'],
+        background: 0x160e07,
+        fogColor: 0x1d1209,
+        fogDensity: 0.011,
+        exposure: 1.34,
+        envIntensity: 0.34,
+        hemiSky: 0xffdfb0,
+        hemiGround: 0x452914,
+        hemiIntensity: 0.86,
+        keyColor: 0xffc66e,
+        keyIntensity: 3.28,
+        keyPos: [7.0, 5.2, 4.8],
+        rimColor: 0xff9147,
+        rimIntensity: 1.12,
+        rimPos: [-5.5, 5.8, -6.2],
+        fillColor: 0xffd39c,
+        fillIntensity: 0.66,
+        brazierColor: 0xff9636,
+        brazierBase: 3.15,
+        brazierGlowOpacity: 0.34,
+        fireBounceScale: 0.85,
+        altarCandleIntensity: 0.0,
+        sideWinColor: 0xffb85c,
+        sideWinIntensity: 5.6,
+        northWinColor: 0xffa647,
+        northWinIntensity: 7.0,
+        southWinColor: 0xffcc6e,
+        southWinIntensity: 8.8,
+        blueGlassColor: 0xffe4bd,
+        blueGlassEmissive: 0xf0a642,
+        blueGlassEmissiveIntensity: 3.1,
+        amberGlassColor: 0xfff0cc,
+        amberGlassEmissive: 0xffba42,
+        amberGlassEmissiveIntensity: 3.85,
+        windowGrazeColor: 0xffbc66,
+        windowGrazeStrength: 1.72
+      },
+      {
+        id: 'altar-candlelight',
+        name: 'Altar Candlelight',
+        subtitle: 'Intimate Flame & Shadowed Vaults',
+        swatches: ['#140906', '#ff8c2b', '#ffd075'],
+        background: 0x060405,
+        fogColor: 0x080506,
+        fogDensity: 0.023,
+        exposure: 1.18,
+        envIntensity: 0.12,
+        hemiSky: 0x945f36,
+        hemiGround: 0x1c0f08,
+        hemiIntensity: 0.36,
+        keyColor: 0xffc875,
+        keyIntensity: 1.42,
+        keyPos: [2.1, 6.4, 2.6],
+        rimColor: 0xd47635,
+        rimIntensity: 0.44,
+        rimPos: [-3.8, 5.4, -5.0],
+        fillColor: 0xffaa5c,
+        fillIntensity: 0.42,
+        brazierColor: 0xff771e,
+        brazierBase: 6.5,
+        brazierGlowOpacity: 0.58,
+        fireBounceScale: 1.85,
+        altarCandleIntensity: 3.15,
+        sideWinColor: 0x3b527a,
+        sideWinIntensity: 1.15,
+        northWinColor: 0x3d5885,
+        northWinIntensity: 1.6,
+        southWinColor: 0xd1732c,
+        southWinIntensity: 2.2,
+        blueGlassColor: 0x7a96bd,
+        blueGlassEmissive: 0x2c4770,
+        blueGlassEmissiveIntensity: 0.85,
+        amberGlassColor: 0xffc88a,
+        amberGlassEmissive: 0xd16e24,
+        amberGlassEmissiveIntensity: 1.55,
+        windowGrazeColor: 0xffa652,
+        windowGrazeStrength: 0.42
+      }
+    ];
+
+    const LIGHTING_PRESET_STORAGE_KEY = 'wizard_chess_lighting_preset';
+    let currentLightingPresetId = 'sanctum-classic';
+    try {
+      const savedLighting = localStorage.getItem(LIGHTING_PRESET_STORAGE_KEY);
+      if (savedLighting && LIGHTING_PRESETS.some((p) => p.id === savedLighting)) {
+        currentLightingPresetId = savedLighting;
+      }
+    } catch (e) {}
+
+    let activeLightingTarget = LIGHTING_PRESETS.find((p) => p.id === currentLightingPresetId) || LIGHTING_PRESETS[0];
+    let lightingTransitionAlpha = 1.0;
+
+    // Pre-allocated color/vector helpers for zero-GC lighting damping in render loop
+    const _lColorTmp = new THREE.Color();
+    const _lPosTmp = new THREE.Vector3();
+
+    function applyLightingValuesImmediate(preset) {
+      scene.background.setHex(preset.background);
+      scene.fog.color.setHex(preset.fogColor);
+      scene.fog.density = preset.fogDensity;
+      renderer.toneMappingExposure = preset.exposure;
+      if ('environmentIntensity' in scene) {
+        scene.environmentIntensity = preset.envIntensity;
+      }
+
+      hemiLight.color.setHex(preset.hemiSky);
+      hemiLight.groundColor.setHex(preset.hemiGround);
+      hemiLight.intensity = preset.hemiIntensity;
+
+      keyLight.color.setHex(preset.keyColor);
+      keyLight.intensity = preset.keyIntensity;
+      keyLight.position.set(preset.keyPos[0], preset.keyPos[1], preset.keyPos[2]);
+
+      rimLight.color.setHex(preset.rimColor);
+      rimLight.intensity = preset.rimIntensity;
+      rimLight.position.set(preset.rimPos[0], preset.rimPos[1], preset.rimPos[2]);
+
+      southFillLight.color.setHex(preset.fillColor);
+      southFillLight.intensity = preset.fillIntensity;
+
+      for (const bLight of brazierLights) {
+        bLight.color.setHex(preset.brazierColor);
+        bLight.userData.baseIntensity = preset.brazierBase;
+        bLight.intensity = preset.brazierBase;
+      }
+      for (const sp of brazierGlowSprites) {
+        sp.userData.baseOpacity = preset.brazierGlowOpacity;
+        sp.material.opacity = preset.brazierGlowOpacity;
+      }
+
+      altarCandleLight.userData.baseIntensity = preset.altarCandleIntensity;
+      altarCandleLight.intensity = preset.altarCandleIntensity;
+
+      for (const wLight of sideWindowLights) {
+        wLight.color.setHex(preset.sideWinColor);
+        wLight.intensity = preset.sideWinIntensity;
+      }
+      northWinLight.color.setHex(preset.northWinColor);
+      northWinLight.intensity = preset.northWinIntensity;
+      southWinLight.color.setHex(preset.southWinColor);
+      southWinLight.intensity = preset.southWinIntensity;
+
+      for (const mat of cathedralBlueGlassMats) {
+        mat.color.setHex(preset.blueGlassColor);
+        mat.emissive.setHex(preset.blueGlassEmissive);
+        mat.emissiveIntensity = preset.blueGlassEmissiveIntensity;
+      }
+      for (const mat of cathedralAmberGlassMats) {
+        mat.color.setHex(preset.amberGlassColor);
+        mat.emissive.setHex(preset.amberGlassEmissive);
+        mat.emissiveIntensity = preset.amberGlassEmissiveIntensity;
+      }
+
+      sharedStoneLightingUniforms.uFireBounceScale.value = preset.fireBounceScale;
+      sharedStoneLightingUniforms.uWindowGrazeColor.value.setHex(preset.windowGrazeColor);
+      sharedStoneLightingUniforms.uWindowGrazeStrength.value = preset.windowGrazeStrength;
+      renderer.shadowMap.needsUpdate = true;
+    }
+
+    function stepLightingTransition(dt) {
+      if (lightingTransitionAlpha >= 1.0) return;
+      const preset = activeLightingTarget;
+      const blend = 1 - Math.exp(-7.5 * Math.max(dt, 0.001));
+      lightingTransitionAlpha = Math.min(1.0, lightingTransitionAlpha + dt * 2.4);
+
+      _lColorTmp.setHex(preset.background);
+      scene.background.lerp(_lColorTmp, blend);
+      _lColorTmp.setHex(preset.fogColor);
+      scene.fog.color.lerp(_lColorTmp, blend);
+      scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, preset.fogDensity, blend);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(renderer.toneMappingExposure, preset.exposure, blend);
+      if ('environmentIntensity' in scene) {
+        scene.environmentIntensity = THREE.MathUtils.lerp(scene.environmentIntensity, preset.envIntensity, blend);
+      }
+
+      _lColorTmp.setHex(preset.hemiSky);
+      hemiLight.color.lerp(_lColorTmp, blend);
+      _lColorTmp.setHex(preset.hemiGround);
+      hemiLight.groundColor.lerp(_lColorTmp, blend);
+      hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, preset.hemiIntensity, blend);
+
+      _lColorTmp.setHex(preset.keyColor);
+      keyLight.color.lerp(_lColorTmp, blend);
+      keyLight.intensity = THREE.MathUtils.lerp(keyLight.intensity, preset.keyIntensity, blend);
+      _lPosTmp.set(preset.keyPos[0], preset.keyPos[1], preset.keyPos[2]);
+      keyLight.position.lerp(_lPosTmp, blend);
+
+      _lColorTmp.setHex(preset.rimColor);
+      rimLight.color.lerp(_lColorTmp, blend);
+      rimLight.intensity = THREE.MathUtils.lerp(rimLight.intensity, preset.rimIntensity, blend);
+      _lPosTmp.set(preset.rimPos[0], preset.rimPos[1], preset.rimPos[2]);
+      rimLight.position.lerp(_lPosTmp, blend);
+
+      _lColorTmp.setHex(preset.fillColor);
+      southFillLight.color.lerp(_lColorTmp, blend);
+      southFillLight.intensity = THREE.MathUtils.lerp(southFillLight.intensity, preset.fillIntensity, blend);
+
+      _lColorTmp.setHex(preset.brazierColor);
+      for (const bLight of brazierLights) {
+        bLight.color.lerp(_lColorTmp, blend);
+        bLight.userData.baseIntensity = THREE.MathUtils.lerp(
+          bLight.userData.baseIntensity ?? preset.brazierBase,
+          preset.brazierBase,
+          blend
+        );
+      }
+      for (const sp of brazierGlowSprites) {
+        sp.userData.baseOpacity = THREE.MathUtils.lerp(
+          sp.userData.baseOpacity ?? preset.brazierGlowOpacity,
+          preset.brazierGlowOpacity,
+          blend
+        );
+      }
+
+      altarCandleLight.userData.baseIntensity = THREE.MathUtils.lerp(
+        altarCandleLight.userData.baseIntensity ?? 0,
+        preset.altarCandleIntensity,
+        blend
+      );
+
+      _lColorTmp.setHex(preset.sideWinColor);
+      for (const wLight of sideWindowLights) {
+        wLight.color.lerp(_lColorTmp, blend);
+        wLight.intensity = THREE.MathUtils.lerp(wLight.intensity, preset.sideWinIntensity, blend);
+      }
+      _lColorTmp.setHex(preset.northWinColor);
+      northWinLight.color.lerp(_lColorTmp, blend);
+      northWinLight.intensity = THREE.MathUtils.lerp(northWinLight.intensity, preset.northWinIntensity, blend);
+      _lColorTmp.setHex(preset.southWinColor);
+      southWinLight.color.lerp(_lColorTmp, blend);
+      southWinLight.intensity = THREE.MathUtils.lerp(southWinLight.intensity, preset.southWinIntensity, blend);
+
+      for (const mat of cathedralBlueGlassMats) {
+        _lColorTmp.setHex(preset.blueGlassColor);
+        mat.color.lerp(_lColorTmp, blend);
+        _lColorTmp.setHex(preset.blueGlassEmissive);
+        mat.emissive.lerp(_lColorTmp, blend);
+        mat.emissiveIntensity = THREE.MathUtils.lerp(mat.emissiveIntensity, preset.blueGlassEmissiveIntensity, blend);
+      }
+      for (const mat of cathedralAmberGlassMats) {
+        _lColorTmp.setHex(preset.amberGlassColor);
+        mat.color.lerp(_lColorTmp, blend);
+        _lColorTmp.setHex(preset.amberGlassEmissive);
+        mat.emissive.lerp(_lColorTmp, blend);
+        mat.emissiveIntensity = THREE.MathUtils.lerp(mat.emissiveIntensity, preset.amberGlassEmissiveIntensity, blend);
+      }
+
+      sharedStoneLightingUniforms.uFireBounceScale.value = THREE.MathUtils.lerp(
+        sharedStoneLightingUniforms.uFireBounceScale.value,
+        preset.fireBounceScale,
+        blend
+      );
+      _lColorTmp.setHex(preset.windowGrazeColor);
+      sharedStoneLightingUniforms.uWindowGrazeColor.value.lerp(_lColorTmp, blend);
+      sharedStoneLightingUniforms.uWindowGrazeStrength.value = THREE.MathUtils.lerp(
+        sharedStoneLightingUniforms.uWindowGrazeStrength.value,
+        preset.windowGrazeStrength,
+        blend
+      );
+
+      if (lightingTransitionAlpha >= 0.995) {
+        lightingTransitionAlpha = 1.0;
+        applyLightingValuesImmediate(preset);
+      } else {
+        renderer.shadowMap.needsUpdate = true;
+      }
+    }
+
+    function applyLightingPreset(presetId, persist = true, immediate = false) {
+      const preset = LIGHTING_PRESETS.find((p) => p.id === presetId) || LIGHTING_PRESETS[0];
+      currentLightingPresetId = preset.id;
+      activeLightingTarget = preset;
+
+      if (immediate || isAutomatedTest) {
+        lightingTransitionAlpha = 1.0;
+        applyLightingValuesImmediate(preset);
+      } else {
+        lightingTransitionAlpha = 0.0;
+      }
+
+      if (persist) {
+        try {
+          localStorage.setItem(LIGHTING_PRESET_STORAGE_KEY, preset.id);
+        } catch (e) {}
+      }
+
+      window.dispatchEvent(
+        new CustomEvent('wizardchess:lightingpreset', {
+          detail: {
+            preset: {
+              id: preset.id,
+              name: preset.name,
+              subtitle: preset.subtitle,
+              swatches: preset.swatches
+            }
+          }
+        })
+      );
+
+      return {
+        id: preset.id,
+        name: preset.name,
+        subtitle: preset.subtitle,
+        swatches: preset.swatches
+      };
+    }
+
+    applyLightingPreset(currentLightingPresetId, false, true);
+
+    // =========================================================================
     // Native Baked Wall/Column Stone (Original Ashlar) & Floor Stone (Abbey Flagstone)
     // =========================================================================
     const WALL_STONE_LOOKS = [
@@ -1296,6 +1711,9 @@ export function initWizardChess() {
         shader.uniforms.uCavityStrength = { value: isFloor ? 0.58 : 0.72 };
         shader.uniforms.uMicroDetailStrength = { value: isFloor ? 0.14 : 0.18 };
         shader.uniforms.uFireBounceStrength = { value: isFloor ? 0.16 : 0.24 };
+        shader.uniforms.uFireBounceScale = sharedStoneLightingUniforms.uFireBounceScale;
+        shader.uniforms.uWindowGrazeColor = sharedStoneLightingUniforms.uWindowGrazeColor;
+        shader.uniforms.uWindowGrazeStrength = sharedStoneLightingUniforms.uWindowGrazeStrength;
         shader.uniforms.uMicroGrainMap = { value: stoneMicroGrainTex };
 
         shader.vertexShader = shader.vertexShader.replace(
@@ -1316,6 +1734,9 @@ export function initWizardChess() {
           uniform float uCavityStrength;
           uniform float uMicroDetailStrength;
           uniform float uFireBounceStrength;
+          uniform float uFireBounceScale;
+          uniform vec3 uWindowGrazeColor;
+          uniform float uWindowGrazeStrength;
           uniform sampler2D uMicroGrainMap;`
         );
 
@@ -1359,13 +1780,13 @@ export function initWizardChess() {
           vec3 wNormal = inverseTransformDirection(normal, viewMatrix);
           float bounceL = max(0.0, dot(wNormal, normalize(toBrazierL)) * 0.65 + 0.35) / distSqL;
           float bounceR = max(0.0, dot(wNormal, normalize(toBrazierR)) * 0.65 + 0.35) / distSqR;
-          vec3 fireBounceGI = vec3(1.0, 0.54, 0.20) * (bounceL + bounceR) * 5.2 * uFireBounceStrength * stoneCavityAO;
+          vec3 fireBounceGI = vec3(1.0, 0.54, 0.20) * (bounceL + bounceR) * 5.2 * uFireBounceStrength * uFireBounceScale * stoneCavityAO;
 
           // Analytic raking window-sill & end-wall grazing light (replaces 14 static PointLights at zero BRDF cost)
           vec3 toSideWin = vec3(sign(vStoneWorldPos.x) * 6.8, 3.8, vStoneWorldPos.z) - vStoneWorldPos;
           float sideWinDistSq = dot(toSideWin, toSideWin) + 3.2;
           float sideWinGraze = max(0.0, dot(wNormal, normalize(toSideWin)) * 0.75 + 0.25) / sideWinDistSq;
-          vec3 windowGrazeGI = vec3(0.84, 0.89, 0.96) * sideWinGraze * 0.95 * stoneCavityAO;
+          vec3 windowGrazeGI = uWindowGrazeColor * sideWinGraze * uWindowGrazeStrength * stoneCavityAO;
           reflectedLight.indirectDiffuse += (fireBounceGI + windowGrazeGI) * diffuseColor.rgb;`
         );
       };
@@ -1615,6 +2036,7 @@ export function initWizardChess() {
                   mat.metalness = 0.0;
                   mat.side = THREE.DoubleSide;
                   child.castShadow = false;
+                  if (!cathedralAmberGlassMats.includes(mat)) cathedralAmberGlassMats.push(mat);
                 } else if (isGlass) {
                   mat.vertexColors = false;
                   mat.color = new THREE.Color(0xdbeeff);
@@ -1624,6 +2046,7 @@ export function initWizardChess() {
                   mat.metalness = 0.0;
                   mat.side = THREE.DoubleSide;
                   child.castShadow = false;
+                  if (!cathedralBlueGlassMats.includes(mat)) cathedralBlueGlassMats.push(mat);
                 } else if (isRay) {
                   child.visible = false;
                   child.castShadow = false;
@@ -1668,6 +2091,7 @@ export function initWizardChess() {
             setWallStoneLook(0);
             setFloorStoneLook(0);
             applyBoardTheme(currentBoardThemeId, false);
+            applyLightingPreset(currentLightingPresetId, false, true);
             scene.add(cathedralRoot);
 
             bumpProgress('Cathedral Architecture Loaded...');
@@ -4875,6 +5299,22 @@ export function initWizardChess() {
           trimPreview: t.trimPreview
         };
       },
+      LIGHTING_PRESETS: LIGHTING_PRESETS.map((p) => ({
+        id: p.id,
+        name: p.name,
+        subtitle: p.subtitle,
+        swatches: p.swatches
+      })),
+      setLightingPreset: (presetId) => applyLightingPreset(presetId, true, false),
+      getLightingPreset: () => {
+        const p = LIGHTING_PRESETS.find((item) => item.id === currentLightingPresetId) || LIGHTING_PRESETS[0];
+        return {
+          id: p.id,
+          name: p.name,
+          subtitle: p.subtitle,
+          swatches: p.swatches
+        };
+      },
       holdCameraKey: (code, down = true) => {
         if (down) heldCameraKeys.add(code);
         else heldCameraKeys.delete(code);
@@ -4993,6 +5433,8 @@ export function initWizardChess() {
         floorStoneLookName: FLOOR_STONE_LOOKS[currentFloorStoneLookIdx]?.name || '',
         boardThemeId: currentBoardThemeId,
         boardThemeName: (BOARD_THEMES.find((t) => t.id === currentBoardThemeId) || BOARD_THEMES[0]).name,
+        lightingPresetId: currentLightingPresetId,
+        lightingPresetName: (LIGHTING_PRESETS.find((p) => p.id === currentLightingPresetId) || LIGHTING_PRESETS[0]).name,
         floorMaterialRoughness: cathedralFloorMats[0]?.roughness ?? null,
         floorMaterialMetalness: cathedralFloorMats[0]?.metalness ?? null,
         keyMoveVelocity: keyMoveVelocity.toArray().map((v) => Number(v.toFixed(4))),
@@ -5357,13 +5799,16 @@ export function initWizardChess() {
         }
       }
 
+      // Smoothly damp cathedral lighting transitions
+      stepLightingTransition(dt);
+
       // Advance volumetric GLSL brazier flames & active warm firelight flicker
       for (let i = 0; i < brazierFireUniforms.length; i++) {
         brazierFireUniforms[i].uTime.value = elapsedTotal;
       }
       for (let i = 0; i < brazierGlowSprites.length; i++) {
         const sp = brazierGlowSprites[i];
-        const baseOp = sp.userData.baseOpacity || 0.4;
+        const baseOp = sp.userData.baseOpacity ?? 0.4;
         const seed = sp.userData.seed || 0;
         sp.material.opacity =
           baseOp +
@@ -5371,11 +5816,20 @@ export function initWizardChess() {
           Math.cos(elapsedTotal * 8.4 + seed * 1.3) * 0.025;
       }
       for (let i = 0; i < brazierLights.length; i++) {
-        const baseInt = brazierLights[i].userData.baseIntensity || 3.2;
+        const baseInt = brazierLights[i].userData.baseIntensity ?? 3.2;
         brazierLights[i].intensity =
           baseInt +
           Math.sin(elapsedTotal * 5.6 + i * 1.7) * 0.28 +
           Math.cos(elapsedTotal * 9.1 + i) * 0.16;
+      }
+      const candleBase = altarCandleLight.userData.baseIntensity ?? 0;
+      if (candleBase > 0.01) {
+        altarCandleLight.intensity =
+          candleBase +
+          Math.sin(elapsedTotal * 6.8 + 0.9) * (candleBase * 0.08) +
+          Math.cos(elapsedTotal * 11.3) * (candleBase * 0.045);
+      } else {
+        altarCandleLight.intensity = 0;
       }
 
       if (isAnimatingMove || activeMoveTweens.length > 0 || shatterDebris.length > 0 || checkmateState.active) {

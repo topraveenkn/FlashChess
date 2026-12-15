@@ -12,6 +12,11 @@ import LightingPresetPanel, {
   LightingPresetId,
   readInitialLightingPresetId,
 } from './components/LightingPresetPanel';
+import Board2DWidget from './components/Board2DWidget';
+import GothicChessClock from './components/GothicChessClock';
+
+const BOARD_2D_OPEN_STORAGE_KEY = 'wizard_chess_2d_board_open';
+const CHESS_CLOCK_ENABLED_STORAGE_KEY = 'wizard_chess_clock_enabled';
 
 export default function App() {
   const initializedRef = useRef(false);
@@ -30,6 +35,51 @@ export default function App() {
   const [activeLightingPreset, setActiveLightingPreset] = useState<LightingPresetId>(() =>
     readInitialLightingPresetId()
   );
+  const [board2DOpen, setBoard2DOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(BOARD_2D_OPEN_STORAGE_KEY);
+      if (saved === 'true') return true;
+      if (saved === 'false') return false;
+    } catch {
+      // ignore storage errors
+    }
+    return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+  });
+  const [clockEnabled, setClockEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CHESS_CLOCK_ENABLED_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [clockSettingsOpen, setClockSettingsOpen] = useState(false);
+
+  const handleSetClockEnabled = (next: boolean | ((prev: boolean) => boolean)) => {
+    setClockEnabled((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      if (!resolved) {
+        setClockSettingsOpen(false);
+      }
+      try {
+        localStorage.setItem(CHESS_CLOCK_ENABLED_STORAGE_KEY, String(resolved));
+      } catch {
+        // ignore storage errors
+      }
+      return resolved;
+    });
+  };
+
+  const handleSetBoard2DOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    setBoard2DOpen((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      try {
+        localStorage.setItem(BOARD_2D_OPEN_STORAGE_KEY, String(resolved));
+      } catch {
+        // ignore storage errors
+      }
+      return resolved;
+    });
+  };
 
   useEffect(() => {
     if (initializedRef.current) return;
@@ -45,6 +95,15 @@ export default function App() {
         setMoveHistoryOpen(false);
         setBoardThemeOpen(false);
         setLightingPanelOpen(false);
+        setClockSettingsOpen(false);
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+        const win = window as unknown as { wizardChess?: { undoMove?: () => boolean } };
+        if (win.wizardChess?.undoMove?.()) {
+          e.preventDefault();
+        }
       }
     };
     const handleResize = () => {
@@ -59,6 +118,12 @@ export default function App() {
       window.removeEventListener('resize', handleResize);
     };
   }, []);
+
+  const handleUndoMove = () => {
+    setMobileSheetOpen(false);
+    const win = window as unknown as { wizardChess?: { undoMove?: () => boolean } };
+    win.wizardChess?.undoMove?.();
+  };
 
   const handleRestoreUI = () => {
     const win = window as unknown as { wizardChess?: { toggleUI?: (force?: boolean) => void } };
@@ -104,6 +169,19 @@ export default function App() {
             <span className="mode-badge" id="mode-badge">Playing as White</span>
           </div>
         </div>
+
+        <GothicChessClock
+          enabled={clockEnabled}
+          onDisable={() => handleSetClockEnabled(false)}
+          settingsOpen={clockSettingsOpen}
+          onToggleSettings={() => {
+            setBoardThemeOpen(false);
+            setLightingPanelOpen(false);
+            setMusicStudioOpen(false);
+            setClockSettingsOpen((prev) => !prev);
+          }}
+          onCloseSettings={() => setClockSettingsOpen(false)}
+        />
 
         <button
           type="button"
@@ -165,6 +243,16 @@ export default function App() {
             onClick={() => setMobileSheetOpen(false)}
           >
             Play as Black
+          </button>
+          <button
+            type="button"
+            className="hud-btn"
+            id="btn-undo-move"
+            disabled={moveCount === 0}
+            title="Roll back the last move on the 3D board, 2D board, and move history (Ctrl+Z)"
+            onClick={handleUndoMove}
+          >
+            Undo Move
           </button>
           <button
             className="hud-btn"
@@ -283,6 +371,57 @@ export default function App() {
 
           <button
             type="button"
+            className={`hud-btn hud-btn-clock ${clockEnabled ? 'active' : ''}`}
+            id="btn-chess-clock"
+            aria-pressed={clockEnabled}
+            title={
+              clockEnabled
+                ? 'Turn off Gothic Hourglass Chess Clock'
+                : 'Turn on Gothic Hourglass Chess Clock'
+            }
+            onClick={() => {
+              setMobileSheetOpen(false);
+              handleSetClockEnabled((prev) => !prev);
+            }}
+          >
+            <svg
+              className="hud-clock-icon"
+              viewBox="0 0 16 18"
+              width="12"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 2h10M3 16h10M4.5 2v2.2c0 2 3.5 3.6 3.5 4.8s-3.5 2.8-3.5 4.8V16M11.5 2v2.2c0 2-3.5 3.6-3.5 4.8s3.5 2.8 3.5 4.8V16" />
+            </svg>
+            <span>{clockEnabled ? 'Clock: On' : 'Chess Clock'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`hud-btn hud-btn-board2d ${board2DOpen ? 'active' : ''}`}
+            id="btn-board-2d"
+            title="Toggle draggable 2D board synced with the main 3D board"
+            onClick={() => {
+              setMobileSheetOpen(false);
+              handleSetBoard2DOpen((prev) => !prev);
+            }}
+          >
+            <span className="hud-board2d-chip" aria-hidden="true">
+              <span className="light" />
+              <span className="dark" />
+              <span className="dark" />
+              <span className="light" />
+            </span>
+            <span>2D Board</span>
+          </button>
+
+          <button
+            type="button"
             className={`hud-btn ${moveHistoryOpen ? 'active' : ''}`}
             id="btn-move-history"
             title="Toggle Move History log in standard algebraic notation"
@@ -328,6 +467,11 @@ export default function App() {
         open={moveHistoryOpen}
         onClose={() => setMoveHistoryOpen(false)}
         onCountChange={setMoveCount}
+      />
+
+      <Board2DWidget
+        open={board2DOpen}
+        onClose={() => handleSetBoard2DOpen(false)}
       />
 
       <BoardThemePanel

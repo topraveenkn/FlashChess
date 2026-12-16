@@ -14,6 +14,14 @@ import LightingPresetPanel, {
 } from './components/LightingPresetPanel';
 import Board2DWidget from './components/Board2DWidget';
 import GothicChessClock from './components/GothicChessClock';
+import GothicHintCard from './components/GothicHintCard';
+import AIDifficultyPanel, {
+  AI_DIFFICULTY_OPTIONS,
+  AIDifficultyId,
+  readInitialAIDifficultyId,
+} from './components/AIDifficultyPanel';
+import type { GothicHintData } from './graphics/gothicRuneVisuals';
+import { stoneAudioEngine } from './audio/stoneAudioEngine';
 
 const BOARD_2D_OPEN_STORAGE_KEY = 'wizard_chess_2d_board_open';
 const CHESS_CLOCK_ENABLED_STORAGE_KEY = 'wizard_chess_clock_enabled';
@@ -53,6 +61,51 @@ export default function App() {
     }
   });
   const [clockSettingsOpen, setClockSettingsOpen] = useState(false);
+  const [aiDifficultyOpen, setAiDifficultyOpen] = useState(false);
+  const [activeAIDifficulty, setActiveAIDifficulty] = useState<AIDifficultyId>(() =>
+    readInitialAIDifficultyId()
+  );
+  const [sfxEnabled, setSfxEnabled] = useState<boolean>(() => stoneAudioEngine.isEnabled());
+  const [activeHint, setActiveHint] = useState<GothicHintData | null>(null);
+
+  const handleToggleHint = () => {
+    setMobileSheetOpen(false);
+    const win = window as unknown as {
+      wizardChess?: {
+        toggleGothicHint?: () => GothicHintData | null;
+      };
+    };
+    win.wizardChess?.toggleGothicHint?.();
+  };
+
+  const handleExecuteHint = () => {
+    const win = window as unknown as {
+      wizardChess?: {
+        executeHintMove?: () => boolean;
+      };
+    };
+    win.wizardChess?.executeHintMove?.();
+  };
+
+  const handleDismissHint = () => {
+    const win = window as unknown as {
+      wizardChess?: {
+        clearGothicHint?: () => void;
+      };
+    };
+    win.wizardChess?.clearGothicHint?.();
+  };
+
+  const handleToggleSfx = () => {
+    setSfxEnabled((prev) => {
+      const next = !prev;
+      stoneAudioEngine.setEnabled(next);
+      if (next) {
+        stoneAudioEngine.playStoneSelect(0);
+      }
+      return next;
+    });
+  };
 
   const handleSetClockEnabled = (next: boolean | ((prev: boolean) => boolean)) => {
     setClockEnabled((prev) => {
@@ -96,6 +149,7 @@ export default function App() {
         setBoardThemeOpen(false);
         setLightingPanelOpen(false);
         setClockSettingsOpen(false);
+        setAiDifficultyOpen(false);
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         const target = e.target as HTMLElement | null;
         const tag = target?.tagName?.toLowerCase();
@@ -104,6 +158,12 @@ export default function App() {
         if (win.wizardChess?.undoMove?.()) {
           e.preventDefault();
         }
+      } else if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+        e.preventDefault();
+        handleToggleHint();
       }
     };
     const handleResize = () => {
@@ -111,11 +171,17 @@ export default function App() {
         setMobileSheetOpen(false);
       }
     };
+    const handleHintEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ hint?: GothicHintData | null }>).detail;
+      setActiveHint(detail?.hint || null);
+    };
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('resize', handleResize);
+    window.addEventListener('wizardchess:hint', handleHintEvent);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('wizardchess:hint', handleHintEvent);
     };
   }, []);
 
@@ -178,9 +244,16 @@ export default function App() {
             setBoardThemeOpen(false);
             setLightingPanelOpen(false);
             setMusicStudioOpen(false);
+            setAiDifficultyOpen(false);
             setClockSettingsOpen((prev) => !prev);
           }}
           onCloseSettings={() => setClockSettingsOpen(false)}
+        />
+
+        <GothicHintCard
+          hint={activeHint}
+          onExecute={handleExecuteHint}
+          onDismiss={handleDismissHint}
         />
 
         <button
@@ -255,12 +328,69 @@ export default function App() {
             Undo Move
           </button>
           <button
+            type="button"
+            className={`hud-btn hud-btn-hint ${activeHint ? 'active' : ''}`}
+            id="btn-gothic-hint"
+            aria-pressed={Boolean(activeHint)}
+            title="Consult the Sanctum Oracle for the best legal move with glowing runes (Shortcut: T)"
+            onClick={handleToggleHint}
+          >
+            <svg
+              className="hud-hint-icon"
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="8" r="6" />
+              <path d="M8 4.2v7.6M5.2 6.5l5.6 3M5.2 9.5l5.6-3" />
+            </svg>
+            <span>{activeHint ? 'Hint: On' : 'Gothic Hint'}</span>
+          </button>
+          <button
             className="hud-btn"
             id="btn-ai-move"
             title="Let the AI make the next move immediately"
             onClick={() => setMobileSheetOpen(false)}
           >
             AI Move
+          </button>
+          <button
+            type="button"
+            className={`hud-btn hud-btn-ai-diff ${aiDifficultyOpen ? 'active' : ''}`}
+            id="btn-ai-difficulty"
+            title="Select AI difficulty tier (Novice Acolyte, Knight Templar, Grandmaster Archon)"
+            onClick={() => {
+              setMobileSheetOpen(false);
+              setBoardThemeOpen(false);
+              setLightingPanelOpen(false);
+              setMusicStudioOpen(false);
+              setClockSettingsOpen(false);
+              setAiDifficultyOpen((prev) => !prev);
+            }}
+          >
+            {(() => {
+              const tier =
+                AI_DIFFICULTY_OPTIONS.find((item) => item.id === activeAIDifficulty) ||
+                AI_DIFFICULTY_OPTIONS[1];
+              return (
+                <>
+                  <span
+                    className="hud-ai-diff-sigil"
+                    style={{ color: tier.accentColor }}
+                    aria-hidden="true"
+                  >
+                    {tier.sigil}
+                  </span>
+                  <span>AI: {tier.shortName}</span>
+                </>
+              );
+            })()}
           </button>
           <button
             className="hud-btn"
@@ -318,6 +448,7 @@ export default function App() {
               setMobileSheetOpen(false);
               setMusicStudioOpen(false);
               setLightingPanelOpen(false);
+              setAiDifficultyOpen(false);
               setBoardThemeOpen((prev) => !prev);
             }}
           >
@@ -351,6 +482,7 @@ export default function App() {
               setMobileSheetOpen(false);
               setMusicStudioOpen(false);
               setBoardThemeOpen(false);
+              setAiDifficultyOpen(false);
               setLightingPanelOpen((prev) => !prev);
             }}
           >
@@ -435,6 +567,46 @@ export default function App() {
 
           <button
             type="button"
+            className={`hud-btn hud-btn-sfx ${sfxEnabled ? 'active' : ''}`}
+            id="btn-sfx-toggle"
+            aria-pressed={sfxEnabled}
+            title={
+              sfxEnabled
+                ? 'Mute stone movement and shatter sound effects'
+                : 'Enable stone movement and shatter sound effects'
+            }
+            onClick={handleToggleSfx}
+          >
+            <svg
+              className="hud-sfx-icon"
+              viewBox="0 0 18 18"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2.5 6.8h2.8L9.5 3.5v11l-4.2-3.3H2.5z" />
+              {sfxEnabled ? (
+                <>
+                  <path d="M12.3 6.2a4.2 4.2 0 0 1 0 5.6" />
+                  <path d="M14.6 4.1a7.2 7.2 0 0 1 0 9.8" />
+                </>
+              ) : (
+                <>
+                  <path d="M12.5 6.5l3.5 5" />
+                  <path d="M16 6.5l-3.5 5" />
+                </>
+              )}
+            </svg>
+            <span>{sfxEnabled ? 'SFX: On' : 'SFX: Off'}</span>
+          </button>
+
+          <button
+            type="button"
             className={`hud-btn ${musicStudioOpen || musicPlaying ? 'active' : ''}`}
             id="btn-music-studio"
             title="Open Lyria AI Music Studio for custom soundtracks, jingles, and background music"
@@ -442,6 +614,7 @@ export default function App() {
               setMobileSheetOpen(false);
               setBoardThemeOpen(false);
               setLightingPanelOpen(false);
+              setAiDifficultyOpen(false);
               setMusicStudioOpen((prev) => !prev);
             }}
           >
@@ -486,6 +659,13 @@ export default function App() {
         onClose={() => setLightingPanelOpen(false)}
         activePresetId={activeLightingPreset}
         onPresetChange={setActiveLightingPreset}
+      />
+
+      <AIDifficultyPanel
+        open={aiDifficultyOpen}
+        onClose={() => setAiDifficultyOpen(false)}
+        activeDifficultyId={activeAIDifficulty}
+        onDifficultyChange={setActiveAIDifficulty}
       />
 
       <MusicStudioPanel

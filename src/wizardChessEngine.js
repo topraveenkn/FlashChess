@@ -2,6 +2,16 @@ import * as THREE_NS from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { stoneAudioEngine } from './audio/stoneAudioEngine';
+import { createGothicHint3DGroup } from './graphics/gothicRuneVisuals';
+import { createCastlingArcVisuals } from './graphics/castlingArcVisuals';
+import {
+  AI_DIFFICULTY_OPTIONS,
+  AI_DIFFICULTY_STORAGE_KEY,
+  getAIDifficultyOption,
+  readInitialAIDifficultyId,
+  selectBestMoveForDifficulty
+} from './ai/chessSearchEngine';
 
 /** @type {any} */
 const THREE = THREE_NS;
@@ -2364,6 +2374,15 @@ export function initWizardChess() {
     let moveHistory = [];
     let preMoveHighlightTask = null;
     let activeDuelSavedCam = null;
+    let activeCastlingVisuals = null;
+
+    function clearCastlingVisuals() {
+      if (activeCastlingVisuals) {
+        scene.remove(activeCastlingVisuals.group);
+        activeCastlingVisuals.dispose();
+        activeCastlingVisuals = null;
+      }
+    }
     let checkmateState = {
       active: false,
       bannerVisible: false,
@@ -2531,6 +2550,7 @@ export function initWizardChess() {
         })),
         lastMove,
         inCheckKing,
+        activeHint: activeGothicHint ? { ...activeGothicHint } : null,
         gameOver,
         moveCount: moveHistory.length,
         activeMotion: activeBoard2DMotion ? { ...activeBoard2DMotion } : null
@@ -2570,6 +2590,9 @@ export function initWizardChess() {
       }
       preMoveHighlightTask = null;
       activeMoveTweens.length = 0;
+      stoneAudioEngine.stopAllGrinds();
+      clearCastlingVisuals();
+      clearGothicHint(false);
       clearCheckmateSequence();
       for (const d of shatterDebris) {
         if (d.mesh) scene.remove(d.mesh);
@@ -2630,6 +2653,9 @@ export function initWizardChess() {
       }
       preMoveHighlightTask = null;
       activeMoveTweens.length = 0;
+      stoneAudioEngine.stopAllGrinds();
+      clearCastlingVisuals();
+      clearGothicHint(false);
       clearCheckmateSequence();
       if (activeDuelSavedCam) {
         camera.position.copy(activeDuelSavedCam.pos);
@@ -3034,6 +3060,7 @@ export function initWizardChess() {
       const isCapture = Boolean(captured);
       isAnimatingMove = true;
       activeCamTransition = null;
+      clearGothicHint(false);
       clearSquareHighlights();
       selectedSquare = null;
       validMoves = [];
@@ -3070,7 +3097,8 @@ export function initWizardChess() {
       if (castleRook && castleRook.mesh) {
         const rDx = castleRookEndPos.x - castleRookStartPos.x;
         const rDz = castleRookEndPos.z - castleRookStartPos.z;
-        castleRook.mesh.rotation.y = Math.atan2(rDx, rDz);
+        castleRook.mesh.rotation.order = 'YXZ';
+        castleRook.mesh.rotation.y = piece.color === 'w' ? Math.PI : 0;
         playPieceClip(castleRook, 'Move', true, 0.10);
       }
 
@@ -3112,7 +3140,7 @@ export function initWizardChess() {
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
           const other = boardState[r][c];
-          if (other && other !== piece && other !== captured && other.mesh) {
+          if (other && other !== piece && other !== captured && other !== castleRook && other.mesh) {
             bystanders.push({
               piece: other,
               homePos: boardToWorld(r, c),
@@ -3334,6 +3362,90 @@ export function initWizardChess() {
         );
       }
 
+      const isQueensideCastle = isCastling && castleRookFromC === 0;
+      const castleOutwardZ = piece.color === 'w' ? 1 : -1;
+      const castleInwardZ = -castleOutwardZ;
+      const castleHomeYaw = piece.color === 'w' ? Math.PI : 0;
+      const rookHeading =
+        isCastling && castleRookStartPos && castleRookEndPos
+          ? Math.atan2(castleRookEndPos.x - castleRookStartPos.x, castleRookEndPos.z - castleRookStartPos.z)
+          : castleHomeYaw;
+
+      function shortestAngleLerp(fromAngle, toAngle, t) {
+        const diff = Math.atan2(Math.sin(toAngle - fromAngle), Math.cos(toAngle - fromAngle));
+        return fromAngle + diff * t;
+      }
+
+      function sampleCastleKingPos(kU, out = new THREE.Vector3()) {
+        const t = Math.max(0, Math.min(1, kU));
+        const ease = easeInOutCubic(t);
+        const arc = Math.sin(t * Math.PI);
+        return out.set(
+          startPos.x + (endPos.x - startPos.x) * ease,
+          BOARD_SURFACE_Y + arc * 0.048,
+          startPos.z + castleOutwardZ * 0.135 * arc
+        );
+      }
+
+      function sampleCastleRookPos(rU, out = new THREE.Vector3()) {
+        if (!castleRookStartPos || !castleRookEndPos) return out.copy(endPos);
+        const t = Math.max(0, Math.min(1, rU));
+        const ease = easeInOutCubic(t);
+        const peakHeight = isQueensideCastle ? 0.80 : 0.74;
+        const vaultProfile = Math.pow(Math.sin(t * Math.PI), 0.56);
+        const inwardArc = Math.pow(Math.sin(t * Math.PI), 2.0);
+        return out.set(
+          castleRookStartPos.x + (castleRookEndPos.x - castleRookStartPos.x) * ease,
+          BOARD_SURFACE_Y + vaultProfile * peakHeight,
+          castleRookStartPos.z + castleInwardZ * 0.135 * inwardArc
+        );
+      }
+
+      // Heroic 3/4 camera blend targets for castling
+      let castleCamControlActive = false;
+      const castleCamHeroPos = new THREE.Vector3();
+      const castleCamHeroTarget = new THREE.Vector3();
+      const castleCamTmpPos = new THREE.Vector3();
+      const castleCamTmpTarget = new THREE.Vector3();
+      const castleKingPrevSample = startPos.clone();
+      const castleKingCurSample = startPos.clone();
+
+      if (isCastling && castleRook && castleRookStartPos && castleRookEndPos) {
+        clearCastlingVisuals();
+        activeCastlingVisuals = createCastlingArcVisuals({
+          sampleKingPos: sampleCastleKingPos,
+          sampleRookPos: sampleCastleRookPos,
+          kingEndPos: endPos,
+          rookEndPos: castleRookEndPos,
+          boardSurfaceY: BOARD_SURFACE_Y,
+          color: piece.color
+        });
+        scene.add(activeCastlingVisuals.group);
+
+        if (heldCameraKeys.size === 0) {
+          castleCamControlActive = true;
+          activeDuelSavedCam = {
+            pos: savedCamPos.clone(),
+            target: savedTarget.clone()
+          };
+          orbitControls.enabled = false;
+          const castleMidX = (startPos.x + castleRookStartPos.x) * 0.5;
+          castleCamHeroTarget.set(
+            castleMidX,
+            BOARD_SURFACE_Y + 0.36,
+            startPos.z + castleInwardZ * 0.08
+          );
+          castleCamHeroPos.set(
+            castleMidX + (savedCamPos.x - castleMidX) * 0.52,
+            Math.max(savedCamPos.y, BOARD_SURFACE_Y + 1.24),
+            startPos.z + castleOutwardZ * 1.44
+          );
+          castleCamHeroPos.lerpVectors(savedCamPos, castleCamHeroPos, 0.52);
+          castleCamHeroTarget.lerpVectors(savedTarget, castleCamHeroTarget, 0.56);
+          enforceCathedralBoundsAndSolidColumns(savedCamPos, castleCamHeroPos, castleCamHeroTarget);
+        }
+      }
+
       if (isCapture) {
         activeDuelSavedCam = {
           pos: savedCamPos.clone(),
@@ -3348,11 +3460,11 @@ export function initWizardChess() {
         cameraTelemetry.lastSpaceMoveSamples = [];
       }
 
-      // Distance-scaled piece movement duration (slowed by ~12-18% + scaled per square so 4-5 space Bishop/Rook/Queen glides feel weighty and unhurried):
-      // - 1 square move: 0.64s
-      // - 4-5 square move: 1.10s - 1.29s
+      // Distance-scaled piece movement duration (castling gets dedicated unhurried 1.48s / 1.62s choreography)
       const squaresMoved = Math.max(1, Math.hypot(toR - fromR, toC - fromC));
-      const stdMoveDuration = Number((0.64 + Math.max(0, squaresMoved - 1) * 0.14).toFixed(3));
+      const stdMoveDuration = isCastling
+        ? (isQueensideCastle ? 1.62 : 1.48)
+        : Number((0.64 + Math.max(0, squaresMoved - 1) * 0.14).toFixed(3));
       const atkProfile = ATTACK_SYNC_PROFILES[piece.type] || ATTACK_SYNC_PROFILES.queen;
       const SWING_START_CLIP_TIME = atkProfile.swingStartClip;
       const CONTACT_CLIP_TIME = atkProfile.contactClip; // Weapon physically strikes defender, triggering flash & flinch
@@ -3394,7 +3506,40 @@ export function initWizardChess() {
       let prevCamPos = camera.position.clone();
       let prevPiecePos = piece.mesh.position.clone();
 
+      // Web Audio stone grinding & movement audio handles synchronized with this 3D move
+      const isKnightVault = piece.type === 'knight' && knightVaultPeak > 0;
+      let primaryGrind = null;
+      let castleKingSettled = false;
+      let castleRookLiftoffPlayed = false;
+      let castleRookSettled = false;
+      let followUpGrind = null;
+      if (isKnightVault) {
+        stoneAudioEngine.playKnightPushOff(stoneAudioEngine.worldXToPan(startPos.x));
+      } else {
+        primaryGrind = stoneAudioEngine.startStoneGrind({
+          pieceType: piece.type,
+          pan: stoneAudioEngine.worldXToPan(startPos.x),
+          intensity: isCapture ? 1.12 : isCastling ? 0.94 : 0.98
+        });
+      }
+
       function finishMove() {
+        const endPan = stoneAudioEngine.worldXToPan(endPos.x);
+        if (primaryGrind) {
+          primaryGrind.stop({ settle: true, settleIntensity: 0.95, pan: endPan });
+          primaryGrind = null;
+        } else if (isKnightVault && !isCapture) {
+          stoneAudioEngine.playStoneSettle('knight', endPan, 1.18);
+        }
+        if (isCastling && castleRook && castleRookEndPos && !castleRookSettled) {
+          castleRookSettled = true;
+          stoneAudioEngine.playStoneSettle('rook', stoneAudioEngine.worldXToPan(castleRookEndPos.x), 1.12);
+        }
+        if (followUpGrind) {
+          followUpGrind.stop({ settle: true, settleIntensity: 0.95, pan: endPan });
+          followUpGrind = null;
+        }
+        clearCastlingVisuals();
         resetBystandersToHome();
         boardState[fromR][fromC] = null;
         boardState[toR][toC] = piece;
@@ -3410,7 +3555,8 @@ export function initWizardChess() {
           castleRook.hasMoved = true;
           if (castleRook.mesh) {
             castleRook.mesh.position.copy(castleRookEndPos);
-            castleRook.mesh.rotation.y = castleRook.color === 'w' ? Math.PI : 0;
+            castleRook.mesh.rotation.order = 'XYZ';
+            castleRook.mesh.rotation.set(0, castleRook.color === 'w' ? Math.PI : 0, 0);
           }
           playPieceClip(castleRook, 'Idle', true, 0.18);
         }
@@ -3423,7 +3569,7 @@ export function initWizardChess() {
           boardState[toR][toC] = promoted;
         } else {
           piece.mesh.position.copy(endPos);
-          piece.mesh.rotation.y = piece.color === 'w' ? Math.PI : 0;
+          piece.mesh.rotation.set(0, piece.color === 'w' ? Math.PI : 0, 0);
           playPieceClip(piece, 'Idle', true, 0.18);
         }
 
@@ -3435,6 +3581,13 @@ export function initWizardChess() {
           orbitControls.target.copy(savedTarget);
           orbitControls.enabled = true;
           orbitControls.update();
+        } else if (castleCamControlActive) {
+          activeDuelSavedCam = null;
+          camera.position.copy(savedCamPos);
+          orbitControls.target.copy(savedTarget);
+          orbitControls.enabled = true;
+          orbitControls.update();
+          castleCamControlActive = false;
         }
 
         currentTurn = currentTurn === 'w' ? 'b' : 'w';
@@ -3476,17 +3629,83 @@ export function initWizardChess() {
 
         if (!isCapture) {
           const u = Math.min(1, elapsed / totalDuration);
-          applyConcreteTrajectory(u, startPos, endPos);
           if (isCastling && castleRook && castleRook.mesh) {
-            const rEase = easeInOutCubic(u);
-            castleRook.mesh.position.set(
-              castleRookStartPos.x + (castleRookEndPos.x - castleRookStartPos.x) * rEase,
-              BOARD_SURFACE_Y + Math.sin(u * Math.PI) * 0.05,
-              castleRookStartPos.z + (castleRookEndPos.z - castleRookStartPos.z) * rEase
-            );
+            // Dual-Arc Castling Choreography: King sweeps smoothly outward while Rook vaults gracefully overhead
+            const kU = Math.min(1, u / 0.88);
+            const rU = Math.max(0, Math.min(1, (u - 0.06) / 0.92));
+
+            castleKingPrevSample.copy(castleKingCurSample);
+            sampleCastleKingPos(kU, castleKingCurSample);
+            piece.mesh.position.copy(castleKingCurSample);
+
+            const tangentDx = castleKingCurSample.x - castleKingPrevSample.x;
+            const tangentDz = castleKingCurSample.z - castleKingPrevSample.z;
+            const travelYaw =
+              Math.hypot(tangentDx, tangentDz) > 0.0005 ? Math.atan2(tangentDx, tangentDz) : moveHeading;
+            if (kU >= 0.72) {
+              const turnBack = easeInOutCubic((kU - 0.72) / 0.28);
+              piece.mesh.rotation.y = shortestAngleLerp(travelYaw, castleHomeYaw, turnBack);
+            } else {
+              piece.mesh.rotation.y = shortestAngleLerp(piece.mesh.rotation.y, travelYaw, Math.min(1, dt * 11));
+            }
+
+            sampleCastleRookPos(rU, castleRook.mesh.position);
+            if (rU >= 0.76) {
+              const rookTurnBack = easeInOutCubic((rU - 0.76) / 0.24);
+              castleRook.mesh.rotation.y = shortestAngleLerp(rookHeading, castleHomeYaw, rookTurnBack);
+            } else if (rU > 0) {
+              const turnIn = Math.min(1, rU / 0.16);
+              castleRook.mesh.rotation.y = shortestAngleLerp(castleHomeYaw, rookHeading, easeInOutCubic(turnIn));
+            }
+            // Subtle forward pitch along facing heading while soaring overhead, cleanly zeroed at takeoff and landing
+            const airTiltEnvelope = Math.sin(rU * Math.PI);
+            castleRook.mesh.rotation.x = Math.cos(rU * Math.PI) * 0.12 * airTiltEnvelope;
+
+            if (activeCastlingVisuals) {
+              activeCastlingVisuals.update(u, kU, rU, dt);
+            }
+
+            if (castleCamControlActive) {
+              if (heldCameraKeys.size > 0) {
+                castleCamControlActive = false;
+                activeDuelSavedCam = null;
+                orbitControls.enabled = true;
+              } else {
+                const camBlend = Math.pow(Math.sin(u * Math.PI), 1.25);
+                castleCamTmpPos.lerpVectors(savedCamPos, castleCamHeroPos, camBlend);
+                castleCamTmpTarget.lerpVectors(savedTarget, castleCamHeroTarget, camBlend);
+                enforceCathedralBoundsAndSolidColumns(prevCamPos, castleCamTmpPos, castleCamTmpTarget);
+                camera.position.copy(castleCamTmpPos);
+                orbitControls.target.copy(castleCamTmpTarget);
+                camera.lookAt(orbitControls.target);
+                prevCamPos.copy(camera.position);
+              }
+            }
+
+            if (kU >= 1 && !castleKingSettled) {
+              castleKingSettled = true;
+              if (primaryGrind) {
+                primaryGrind.stop({ settle: true, settleIntensity: 0.92, pan: stoneAudioEngine.worldXToPan(endPos.x) });
+                primaryGrind = null;
+              }
+            }
+            if (u >= 0.06 && !castleRookLiftoffPlayed) {
+              castleRookLiftoffPlayed = true;
+              stoneAudioEngine.playKnightPushOff(stoneAudioEngine.worldXToPan(castleRookStartPos.x));
+            }
+            if (rU >= 1 && !castleRookSettled) {
+              castleRookSettled = true;
+              stoneAudioEngine.playStoneSettle('rook', stoneAudioEngine.worldXToPan(castleRookEndPos.x), 1.12);
+            }
+          } else {
+            applyConcreteTrajectory(u, startPos, endPos);
           }
           const pDelta = piece.mesh.position.distanceTo(prevPiecePos);
           prevPiecePos.copy(piece.mesh.position);
+          const instSpeedNorm = Math.min(1.35, pDelta / Math.max(0.004, dt) / 0.82);
+          if (primaryGrind) {
+            primaryGrind.update(instSpeedNorm, stoneAudioEngine.worldXToPan(piece.mesh.position.x));
+          }
           cameraTelemetry.lastSpaceMoveSamples.push({
             t: Number(elapsed.toFixed(3)),
             u: Number(u.toFixed(3)),
@@ -3529,11 +3748,25 @@ export function initWizardChess() {
             phaseName = 'approach';
             const u = Math.min(1, elapsed / tApproach);
             applyConcreteTrajectory(u, startPos, strikePos);
+            if (primaryGrind) {
+              const appSpeed = piece.mesh.position.distanceTo(prevPiecePos) / Math.max(0.004, dt);
+              primaryGrind.update(
+                Math.min(1.4, appSpeed / 0.82),
+                stoneAudioEngine.worldXToPan(piece.mesh.position.x)
+              );
+            }
           } else {
             // Phase 2: Rigged Attack (Continuous Stalk -> Physical Weapon Impact -> Shatter Burst -> Follow-Through Advance)
             phaseName = 'strike';
             if (!attackAnimStarted) {
               attackAnimStarted = true;
+              const strikePan = stoneAudioEngine.worldXToPan(piece.mesh.position.x);
+              if (primaryGrind) {
+                primaryGrind.stop({ settle: true, settleIntensity: 0.72, pan: strikePan });
+                primaryGrind = null;
+              } else if (isKnightVault) {
+                stoneAudioEngine.playStoneSettle('knight', strikePan, 1.15);
+              }
               playPieceClip(piece, 'Attack', false, 0.08);
             }
 
@@ -3605,6 +3838,11 @@ export function initWizardChess() {
             ) {
               defenderFlinchTriggered = true;
               if (captured) {
+                stoneAudioEngine.playStrikeContact(
+                  piece.type,
+                  captured.type,
+                  stoneAudioEngine.worldXToPan(endPos.x)
+                );
                 playPieceClip(captured, 'Shatter', false, 0.04);
                 impactFlashLight.position.set(
                   endPos.x - dirX * 0.08,
@@ -3624,6 +3862,10 @@ export function initWizardChess() {
                 const shatterOrigin = captured.mesh.position.clone();
                 scene.remove(captured.mesh);
                 spawnStoneShatter(shatterOrigin, captured.color);
+                stoneAudioEngine.playStoneShatter(
+                  captured.type,
+                  stoneAudioEngine.worldXToPan(shatterOrigin.x)
+                );
                 if (activeBoard2DMotion) {
                   activeBoard2DMotion.shattered = true;
                   notifyBoard2DFrameListeners();
@@ -3660,11 +3902,25 @@ export function initWizardChess() {
         } else {
           // Phase 3: Complete Advance onto Captured Square & Smooth Unhurried Camera Ease-Back
           phaseName = 'return';
+          if (!followUpGrind) {
+            followUpGrind = stoneAudioEngine.startStoneGrind({
+              pieceType: piece.type,
+              pan: stoneAudioEngine.worldXToPan(piece.mesh.position.x),
+              intensity: 0.78
+            });
+          }
           const uReturn = Math.min(1, (elapsed - tStrikeDone) / Math.max(0.1, totalDuration - tStrikeDone));
           const easeRet = easeInOutCubic(uReturn);
           const pieceAdvanceBlend = 0.35 * uReturn + 0.65 * easeRet;
 
           piece.mesh.position.lerpVectors(postStrikePiecePos, endPos, pieceAdvanceBlend);
+          if (followUpGrind) {
+            const retSpeed = piece.mesh.position.distanceTo(prevPiecePos) / Math.max(0.004, dt);
+            followUpGrind.update(
+              Math.min(1.1, retSpeed / 0.65),
+              stoneAudioEngine.worldXToPan(piece.mesh.position.x)
+            );
+          }
           camera.position.lerpVectors(duelCamClose, savedCamPos, easeRet);
           orbitControls.target.lerpVectors(duelTargetEnd, savedTarget, easeRet);
         }
@@ -3722,70 +3978,341 @@ export function initWizardChess() {
     const activeMoveTweens = [];
 
     // =========================================================================
-    // Single-Player Tactical AI (Auto-Plays Opponent Turn + Manual AI Button)
+    // Intelligent Gothic Hint System & 3D Glowing Runes
     // =========================================================================
-    function chooseSmartAIMove(color) {
+    let activeGothicHint = null;
+    let activeGothicHintGroup = null;
+
+    function clearGothicHint(emitSync = true) {
+      if (activeGothicHintGroup) {
+        if (typeof activeGothicHintGroup.userData?.dispose === 'function') {
+          activeGothicHintGroup.userData.dispose();
+        }
+        scene.remove(activeGothicHintGroup);
+        activeGothicHintGroup = null;
+      }
+      const hadHint = activeGothicHint !== null;
+      activeGothicHint = null;
+      if (hadHint && emitSync) {
+        window.dispatchEvent(
+          new CustomEvent('wizardchess:hint', {
+            detail: { hint: null }
+          })
+        );
+        emitBoard2DSync();
+      }
+    }
+
+    function calculateGothicHint(color = currentTurn) {
+      if (gameOver || isAnimatingMove) return null;
       const legalMoves = getAllLegalMoves(color);
       if (legalMoves.length === 0) return null;
 
+      const oppColor = color === 'w' ? 'b' : 'w';
+      const glyphMap = { pawn: 'ᚱ', knight: 'ᛖ', bishop: 'ᛉ', rook: 'ᚦ', queen: 'ᛟ', king: 'ᚲ' };
+
+      const attackedFriendlySquares = new Set();
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const opp = boardState[r][c];
+          if (opp && opp.color === oppColor) {
+            const oppAttacks = getPseudoMovesForPiece(r, c, boardState);
+            for (const att of oppAttacks) {
+              const def = boardState[att.r][att.c];
+              if (def && def.color === color) {
+                attackedFriendlySquares.add(`${att.r},${att.c}`);
+              }
+            }
+          }
+        }
+      }
+
       let bestScore = -Infinity;
-      let bestCandidates = [];
+      let bestHint = null;
 
       for (const m of legalMoves) {
         const piece = boardState[m.fromR][m.fromC];
         const target = boardState[m.toR][m.toC];
-        let score = 0;
+        const isCapture = Boolean(target);
+        const fromSq = 'abcdefgh'[m.fromC] + (8 - m.fromR);
+        const toSq = 'abcdefgh'[m.toC] + (8 - m.toR);
+        const isCastling = piece.type === 'king' && Math.abs(m.toC - m.fromC) === 2;
 
-        // Material gain on capture
+        let score = 0;
+        let motive = 'DEVELOPMENT';
+
         if (target) {
-          score += PIECE_VALUES[target.type] * 1.15 - PIECE_VALUES[piece.type] * 0.08;
+          const gain = PIECE_VALUES[target.type] - PIECE_VALUES[piece.type] * 0.15;
+          score += gain * 1.35;
+          motive = 'CAPTURE';
         }
 
-        // Center control bonus
         const centerDist = Math.abs(3.5 - m.toR) + Math.abs(3.5 - m.toC);
-        score += (7 - centerDist) * 8;
+        const centerBonus = (7 - centerDist) * 9;
+        score += centerBonus;
+        if (!target && (m.toR === 3 || m.toR === 4) && (m.toC === 3 || m.toC === 4)) {
+          motive = 'CENTER_CONTROL';
+        }
 
-        // Pawn advancement bonus
+        const homeRank = color === 'w' ? 7 : 0;
+        if (m.fromR === homeRank && (piece.type === 'knight' || piece.type === 'bishop')) {
+          score += 34;
+          if (motive === 'DEVELOPMENT' || motive === 'CENTER_CONTROL') {
+            motive = 'DEVELOPMENT';
+          }
+        }
+
         if (piece.type === 'pawn') {
           const advance = color === 'w' ? (6 - m.toR) : (m.toR - 1);
-          score += advance * 12;
+          score += advance * 14;
+          if (m.toR === 0 || m.toR === 7) {
+            score += PIECE_VALUES.queen * 0.9;
+            motive = 'PROMOTION';
+          } else if (advance >= 3 && !target) {
+            motive = 'PAWN_ADVANCE';
+          }
         }
 
-        // Simulate move to check if destination is hanging or gives check
+        if (isCastling) {
+          score += 55;
+          motive = 'CASTLE';
+        }
+
+        if (attackedFriendlySquares.has(`${m.fromR},${m.fromC}`)) {
+          score += PIECE_VALUES[piece.type] * 0.65;
+          if (!target && !isCastling) {
+            motive = 'EVASION';
+          }
+        }
+
         boardState[m.toR][m.toC] = piece;
         boardState[m.fromR][m.fromC] = null;
-        const oppColor = color === 'w' ? 'b' : 'w';
+
+        let givesCheck = false;
+        let givesCheckmate = false;
         if (isKingInCheck(oppColor, boardState)) {
-          score += 45;
+          givesCheck = true;
+          const oppLegals = getAllLegalMoves(oppColor);
+          if (oppLegals.length === 0) {
+            givesCheckmate = true;
+            score += 15000;
+            motive = 'CHECKMATE';
+          } else {
+            score += 75;
+            if (motive !== 'CAPTURE') {
+              motive = 'CHECK';
+            }
+          }
         }
-        // Check if opponent can recapture on destination square
+
+        const postMoves = getPseudoMovesForPiece(m.toR, m.toC, boardState);
+        let attackedHighValCount = 0;
+        for (const pm of postMoves) {
+          const def = boardState[pm.r][pm.c];
+          if (def && def.color === oppColor && PIECE_VALUES[def.type] >= 300) {
+            attackedHighValCount++;
+          }
+        }
+        if (attackedHighValCount >= 2 && motive !== 'CHECKMATE' && motive !== 'CHECK') {
+          score += 48;
+          motive = 'FORK';
+        }
+
+        let guardedByOpponent = false;
         for (let rr = 0; rr < 8; rr++) {
           for (let cc = 0; cc < 8; cc++) {
             const opp = boardState[rr][cc];
             if (opp && opp.color === oppColor) {
               const oppMoves = getPseudoMovesForPiece(rr, cc, boardState);
               if (oppMoves.some((om) => om.r === m.toR && om.c === m.toC)) {
-                score -= PIECE_VALUES[piece.type] * 0.75;
+                guardedByOpponent = true;
                 break;
               }
             }
           }
+          if (guardedByOpponent) break;
         }
+
+        if (guardedByOpponent) {
+          if (!target) {
+            score -= PIECE_VALUES[piece.type] * 0.85;
+          } else if (PIECE_VALUES[piece.type] > PIECE_VALUES[target.type]) {
+            score -= (PIECE_VALUES[piece.type] - PIECE_VALUES[target.type]) * 0.75;
+          }
+        }
+
         boardState[m.fromR][m.fromC] = piece;
         boardState[m.toR][m.toC] = target;
 
-        // Small jitter so AI varies openings
-        score += (Math.random() - 0.5) * 14;
+        const sanBase = buildAlgebraicMoveBase(piece, m.fromR, m.fromC, m.toR, m.toC, isCapture, 'queen');
+        const san = givesCheckmate ? `${sanBase}#` : givesCheck ? `${sanBase}+` : sanBase;
 
-        if (score > bestScore + 1) {
+        let title = '✦ Sanctum Oracle ✦';
+        let description = `Move ${piece.type} to ${toSq} to improve your position.`;
+
+        switch (motive) {
+          case 'CHECKMATE':
+            title = '✦ Final Sanctum Judgment ✦';
+            description = `Deliver undeniable checkmate with ${san}! The enemy King falls into eternal shadow.`;
+            break;
+          case 'CHECK':
+            title = '✦ Divine Strike (Check) ✦';
+            description = `Assault the enemy King with ${san}, forcing them to yield ground.`;
+            break;
+          case 'CAPTURE':
+            if (target?.type === 'queen') {
+              title = '✦ Cleave the Queen ✦';
+              description = `Slay the enemy Queen on ${toSq} with ${san} (+9.0) to achieve absolute dominion.`;
+            } else if (target?.type === 'rook') {
+              title = '✦ Fortress Breach ✦';
+              description = `Shatter the enemy fortress Rook on ${toSq} (+5.0) and infiltrate their back rank.`;
+            } else if (target?.type === 'knight' || target?.type === 'bishop') {
+              title = '✦ Divine Retribution ✦';
+              description = `Banish the enemy ${target.type} on ${toSq} to win key material and weaken their lines.`;
+            } else {
+              title = '✦ Vanguard Harvest ✦';
+              description = `Reap the defending pawn on ${toSq} and open attack vectors against the enemy.`;
+            }
+            break;
+          case 'FORK':
+            title = '✦ Arcane Fork ✦';
+            description = `Inscribe a deadly double attack with ${san}, simultaneously threatening multiple enemy statues.`;
+            break;
+          case 'CASTLE':
+            title = '✦ Sanctum Citadel ✦';
+            description = `Castle into the fortified cathedral ramparts to protect the King and mobilize the Rook.`;
+            break;
+          case 'EVASION':
+            title = '✦ Mystic Haven ✦';
+            description = `Evacuate your endangered ${piece.type} from ${fromSq} to safety on ${toSq}.`;
+            break;
+          case 'PROMOTION':
+            title = '✦ Divine Ascension ✦';
+            description = `Drive the vanguard pawn to ${toSq} to ascend into an omnipotent Queen.`;
+            break;
+          case 'CENTER_CONTROL':
+            title = '✦ Altar Dominion ✦';
+            description = `Seize commanding dominion over the sacred central altar on ${toSq}.`;
+            break;
+          case 'PAWN_ADVANCE':
+            title = '✦ Vanguard Push ✦';
+            description = `Advance the pawn to ${toSq} to conquer space and anchor your front line.`;
+            break;
+          case 'DEVELOPMENT':
+          default:
+            title = '✦ Marshal the Vanguard ✦';
+            description = `Summon the ${piece.type} to active post ${toSq} to command vital diagonals and files.`;
+            break;
+        }
+
+        if (score > bestScore) {
           bestScore = score;
-          bestCandidates = [m];
-        } else if (Math.abs(score - bestScore) <= 1) {
-          bestCandidates.push(m);
+          bestHint = {
+            fromR: m.fromR,
+            fromC: m.fromC,
+            toR: m.toR,
+            toC: m.toC,
+            fromSquare: fromSq,
+            toSquare: toSq,
+            san,
+            pieceType: piece.type,
+            color,
+            isCapture,
+            capturedType: target ? target.type : null,
+            isCheck: givesCheck,
+            isCastle: isCastling,
+            score: Math.round(score),
+            title,
+            description,
+            runicGlyph: glyphMap[piece.type] || 'ᚱ'
+          };
         }
       }
 
-      return bestCandidates[Math.floor(Math.random() * bestCandidates.length)] || legalMoves[0];
+      return bestHint;
+    }
+
+    function showGothicHint() {
+      if (gameOver || isAnimatingMove) return null;
+      clearGothicHint(false);
+
+      const hint = calculateGothicHint(currentTurn);
+      if (!hint) return null;
+
+      activeGothicHint = hint;
+      activeGothicHintGroup = createGothicHint3DGroup(hint, boardToWorld, BOARD_SURFACE_Y);
+      scene.add(activeGothicHintGroup);
+
+      const fromWorld = boardToWorld(hint.fromR, hint.fromC);
+      const pan = stoneAudioEngine.worldXToPan(fromWorld.x);
+      stoneAudioEngine.playRuneChime(hint.isCapture, pan);
+
+      window.dispatchEvent(
+        new CustomEvent('wizardchess:hint', {
+          detail: { hint }
+        })
+      );
+      emitBoard2DSync();
+      return hint;
+    }
+
+    function toggleGothicHint() {
+      if (activeGothicHint) {
+        clearGothicHint();
+        return null;
+      } else {
+        return showGothicHint();
+      }
+    }
+
+    function executeHintMove() {
+      if (gameOver || isAnimatingMove) return false;
+      const targetHint = activeGothicHint || calculateGothicHint(currentTurn);
+      if (!targetHint) return false;
+      clearGothicHint();
+      return executeChessMove(targetHint.fromR, targetHint.fromC, targetHint.toR, targetHint.toC);
+    }
+
+    // =========================================================================
+    // Single-Player Tactical AI (Configurable Difficulty, Search Depth & Heuristics)
+    // =========================================================================
+    let currentAIDifficultyId = readInitialAIDifficultyId();
+    let lastAISearchStats = null;
+
+    function setAIDifficulty(nextId, persist = true) {
+      const option = getAIDifficultyOption(nextId);
+      currentAIDifficultyId = option.id;
+      if (persist) {
+        try {
+          window.localStorage.setItem(AI_DIFFICULTY_STORAGE_KEY, option.id);
+        } catch {
+          // ignore storage errors
+        }
+      }
+      stoneAudioEngine.playStoneSelect(0);
+      updateTurnUI();
+      window.dispatchEvent(
+        new CustomEvent('wizardchess:aidifficulty', {
+          detail: { difficulty: { ...option } }
+        })
+      );
+      return { ...option };
+    }
+
+    function getAIDifficulty() {
+      return { ...getAIDifficultyOption(currentAIDifficultyId) };
+    }
+
+    function chooseSmartAIMove(color) {
+      const result = selectBestMoveForDifficulty(boardState, color, currentAIDifficultyId);
+      if (!result) return null;
+      lastAISearchStats = {
+        difficultyId: result.difficultyId,
+        depthReached: result.depthReached,
+        nodesSearched: result.nodesSearched,
+        score: result.score
+      };
+      return result;
     }
 
     function triggerAIMoveNow() {
@@ -4212,6 +4739,7 @@ export function initWizardChess() {
       const lastEntry = moveHistory.pop();
       const restored = restoreBoardSnapshot(lastEntry.snapshot);
       if (restored) {
+        stoneAudioEngine.playStoneUndo();
         window.dispatchEvent(
           new CustomEvent('wizardchess:undo', {
             detail: {
@@ -4415,6 +4943,7 @@ export function initWizardChess() {
         aiTimer = null;
       }
       preMoveHighlightTask = null;
+      clearGothicHint(false);
       clearSquareHighlights();
       selectedSquare = null;
       validMoves = [];
@@ -4470,6 +4999,7 @@ export function initWizardChess() {
       checkmateState.winnerColor = actualWinner;
       checkmateState.kingFallAngleDeg = 0;
       checkmateState.phase = 'stagger';
+      clearGothicHint(false);
       window.dispatchEvent(
         new CustomEvent('wizardchess:checkmate', {
           detail: { winnerColor: actualWinner, defeatedColor }
@@ -4610,6 +5140,7 @@ export function initWizardChess() {
       let elapsed = 0;
       let impactTriggered = false;
       let bannerShown = false;
+      stoneAudioEngine.playKingFallStagger(stoneAudioEngine.worldXToPan(homePos.x));
 
       function applyKingTopplePose(thetaRad, shudderRoll = 0) {
         const clampedTheta = Math.max(-0.15, Math.min(1.55, thetaRad));
@@ -4665,6 +5196,7 @@ export function initWizardChess() {
               homePos.z + fallDirZ * 0.45
             );
             spawnKingFallImpact(crownImpactPos, defeatedColor);
+            stoneAudioEngine.playKingFallCrash(stoneAudioEngine.worldXToPan(crownImpactPos.x));
           }
 
           const uBounce = Math.min(1, (elapsed - tImpact) / (tTotal - tImpact));
@@ -4728,17 +5260,19 @@ export function initWizardChess() {
         const aiColor = playerColor === 'w' ? 'b' : 'w';
         const isAiTurn = !scriptedGameActive && gameMode === 'single' && currentTurn === aiColor;
         const isAiThinking = isAiTurn && (aiTimer !== null || isAnimatingMove);
+        const aiOpt = getAIDifficultyOption(currentAIDifficultyId);
         if (inCheck) {
           turnText.textContent = `${turnLabel} (Check!)`;
         } else if (isAiThinking) {
-          turnText.textContent = `${turnLabel} (AI)...`;
+          turnText.textContent = `${turnLabel} (${aiOpt.shortName})...`;
         } else {
           turnText.textContent = turnLabel;
         }
       }
 
       if (modeBadge) {
-        modeBadge.textContent = `Playing as ${playerColor === 'w' ? 'White' : 'Black'}`;
+        const aiOpt = getAIDifficultyOption(currentAIDifficultyId);
+        modeBadge.textContent = `Playing as ${playerColor === 'w' ? 'White' : 'Black'} • ${aiOpt.shortName}`;
       }
       if (btnAiMove) {
         btnAiMove.style.display = 'inline-flex';
@@ -4852,6 +5386,7 @@ export function initWizardChess() {
         selectedSquare = { r: clickedR, c: clickedC };
         validMoves = getLegalMovesForPiece(clickedR, clickedC);
         showSquareHighlights(clickedR, clickedC, validMoves);
+        stoneAudioEngine.playStoneSelect(stoneAudioEngine.worldXToPan(boardToWorld(clickedR, clickedC).x));
         emitBoard2DSync();
         return true;
       } else {
@@ -5513,6 +6048,9 @@ export function initWizardChess() {
           swatches: p.swatches
         };
       },
+      AI_DIFFICULTIES: AI_DIFFICULTY_OPTIONS.map((opt) => ({ ...opt })),
+      setAIDifficulty: (id) => setAIDifficulty(id, true),
+      getAIDifficulty,
       holdCameraKey: (code, down = true) => {
         if (down) heldCameraKeys.add(code);
         else heldCameraKeys.delete(code);
@@ -5538,6 +6076,15 @@ export function initWizardChess() {
       stepScriptBackward,
       triggerCheckmateSequence,
       declareTimeForfeit,
+      calculateGothicHint,
+      showGothicHint,
+      clearGothicHint,
+      toggleGothicHint,
+      getGothicHint: () => (activeGothicHint ? { ...activeGothicHint } : null),
+      executeHintMove,
+      isSfxEnabled: () => stoneAudioEngine.isEnabled(),
+      setSfxEnabled: (next) => stoneAudioEngine.setEnabled(next),
+      setSfxVolume: (vol) => stoneAudioEngine.setVolume(vol),
       testColumnCollisionSlide: (startArr, endArr, steps = 20) => {
         activeCamTransition = null;
         camera.position.set(startArr[0], startArr[1], startArr[2]);
@@ -5570,6 +6117,7 @@ export function initWizardChess() {
           aiTimer = null;
         }
         activeMoveTweens.length = 0;
+        stoneAudioEngine.stopAllGrinds();
         isAnimatingMove = false;
         gameOver = false;
         scriptedGameActive = false;
@@ -5630,6 +6178,9 @@ export function initWizardChess() {
         checkmateState: { ...checkmateState },
         capturedByWhite,
         capturedByBlack,
+        aiDifficultyId: currentAIDifficultyId,
+        aiDifficultyName: getAIDifficultyOption(currentAIDifficultyId).name,
+        lastAISearchStats,
         cameraPos: camera.position.toArray(),
         cameraTarget: orbitControls.target.toArray(),
         playerCamSide,
@@ -5646,6 +6197,7 @@ export function initWizardChess() {
         boardThemeName: (BOARD_THEMES.find((t) => t.id === currentBoardThemeId) || BOARD_THEMES[0]).name,
         lightingPresetId: currentLightingPresetId,
         lightingPresetName: (LIGHTING_PRESETS.find((p) => p.id === currentLightingPresetId) || LIGHTING_PRESETS[0]).name,
+        sfxEnabled: stoneAudioEngine.isEnabled(),
         floorMaterialRoughness: cathedralFloorMats[0]?.roughness ?? null,
         floorMaterialMetalness: cathedralFloorMats[0]?.metalness ?? null,
         keyMoveVelocity: keyMoveVelocity.toArray().map((v) => Number(v.toFixed(4))),
@@ -5973,6 +6525,10 @@ export function initWizardChess() {
         d.mesh.position.addScaledVector(d.vel, dt);
         if (d.mesh.position.y < BOARD_SURFACE_Y + 0.03) {
           d.mesh.position.y = BOARD_SURFACE_Y + 0.03;
+          const impactVelY = Math.abs(d.vel.y);
+          if (impactVelY > 0.48) {
+            stoneAudioEngine.playDebrisBounce(stoneAudioEngine.worldXToPan(d.mesh.position.x), impactVelY);
+          }
           d.vel.y *= -0.35;
           d.vel.x *= 0.72;
           d.vel.z *= 0.72;
@@ -5993,6 +6549,9 @@ export function initWizardChess() {
                   d.mesh.position.z = p.mesh.position.z + nz * 0.165;
                   const vn = d.vel.x * nx + d.vel.z * nz;
                   if (vn < 0) {
+                    if (vn < -0.58) {
+                      stoneAudioEngine.playDebrisBounce(stoneAudioEngine.worldXToPan(d.mesh.position.x), Math.abs(vn));
+                    }
                     d.vel.x -= 1.55 * vn * nx;
                     d.vel.z -= 1.55 * vn * nz;
                   }
@@ -6043,7 +6602,17 @@ export function initWizardChess() {
         altarCandleLight.intensity = 0;
       }
 
-      if (isAnimatingMove || activeMoveTweens.length > 0 || shatterDebris.length > 0 || checkmateState.active) {
+      if (activeGothicHintGroup?.userData?.update) {
+        activeGothicHintGroup.userData.update(dt, elapsedTotal);
+      }
+
+      if (
+        isAnimatingMove ||
+        activeMoveTweens.length > 0 ||
+        shatterDebris.length > 0 ||
+        checkmateState.active ||
+        activeGothicHintGroup
+      ) {
         renderer.shadowMap.needsUpdate = true;
       }
 

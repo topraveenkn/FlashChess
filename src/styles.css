@@ -228,17 +228,40 @@ html, body, #root {
   background: #c7884a;
 }
 
-.hud-btn-clock {
+.hud-btn-clock,
+.hud-btn-sfx,
+.hud-btn-hint,
+.hud-btn-ai-diff {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
 }
 
-.hud-clock-icon {
+.hud-ai-diff-sigil {
+  font-size: 0.85rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.hud-clock-icon,
+.hud-sfx-icon,
+.hud-hint-icon {
   display: block;
   flex-shrink: 0;
   color: var(--gold-bright);
+}
+
+.hud-btn-hint.active {
+  border-color: #48cae4;
+  background: rgba(72, 202, 228, 0.16);
+  color: #e0f7fa;
+  box-shadow: 0 0 12px rgba(72, 202, 228, 0.35);
+}
+
+.hud-btn-hint.active .hud-hint-icon {
+  color: #48cae4;
+  filter: drop-shadow(0 0 4px rgba(72, 202, 228, 0.8));
 }
 
 /* Bottom HUD */
@@ -297,6 +320,7 @@ body.cinematic-ui-hidden .music-studio-drawer,
 body.cinematic-ui-hidden .move-history-panel,
 body.cinematic-ui-hidden .board-theme-panel,
 body.cinematic-ui-hidden .lighting-preset-panel,
+body.cinematic-ui-hidden .ai-difficulty-panel,
 body.cinematic-ui-hidden .board-2d-widget {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -730,10 +754,12 @@ body.cinematic-ui-hidden .board-2d-widget {
     white-space: nowrap;
   }
 
-  /* 4 Game Action buttons in a 2x2 grid */
+  /* Game Action buttons in a 2x3 grid */
   #btn-side-toggle,
   #btn-undo-move,
+  #btn-gothic-hint,
   #btn-ai-move,
+  #btn-ai-difficulty,
   #btn-reset {
     grid-column: span 3;
   }
@@ -752,12 +778,10 @@ body.cinematic-ui-hidden .board-2d-widget {
   #btn-chess-clock,
   #btn-board-2d,
   #btn-move-history,
-  #btn-music-studio {
-    grid-column: span 3;
-  }
-
+  #btn-sfx-toggle,
+  #btn-music-studio,
   #btn-hide-ui {
-    grid-column: span 6;
+    grid-column: span 3;
   }
 
   .mobile-sheet-hint {
@@ -2772,6 +2796,499 @@ body.cinematic-ui-hidden .board-2d-widget {
 @media (prefers-reduced-motion: reduce) {
   .gclock-sand-stream {
     animation: none;
+  }
+}
+
+/* =========================================================================
+   Gothic Hint Card & Glowing Rune Overlays
+   ========================================================================= */
+.gothic-hint-card {
+  position: fixed;
+  top: 70px;
+  left: 20px;
+  width: 330px;
+  max-width: calc(100vw - 40px);
+  z-index: 30;
+  background: rgba(10, 13, 20, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: 12px;
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.75),
+    0 0 24px rgba(72, 202, 228, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--fg);
+  animation: hintCardEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: auto;
+}
+
+@keyframes hintCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.hint-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hint-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hint-rune-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(72, 202, 228, 0.32) 0%, rgba(10, 20, 32, 0.8) 100%);
+  border: 1px solid #48cae4;
+  color: #e0f7fa;
+  font-size: 1.15rem;
+  font-family: serif;
+  box-shadow: 0 0 10px rgba(72, 202, 228, 0.45);
+  flex-shrink: 0;
+}
+
+.hint-card-badge {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--gold-bright);
+}
+
+.hint-card-tactical-title {
+  margin: 0;
+  font-size: 0.88rem;
+  font-family: Georgia, serif;
+  font-weight: 600;
+  color: #f7f3e8;
+  line-height: 1.25;
+}
+
+.hint-card-close {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 0.82rem;
+  padding: 4px;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.hint-card-close:hover {
+  color: var(--gold-bright);
+  transform: scale(1.1);
+}
+
+.hint-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hint-card-move-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 175, 55, 0.18);
+}
+
+.hint-san-badge {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.hint-san-notation {
+  font-family: Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #48cae4;
+  text-shadow: 0 0 8px rgba(72, 202, 228, 0.5);
+  letter-spacing: 0.02em;
+}
+
+.hint-sq-transition {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.hint-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.hint-tag {
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.hint-tag.check {
+  background: rgba(230, 57, 70, 0.22);
+  color: #ff6b7a;
+  border: 1px solid rgba(230, 57, 70, 0.45);
+}
+
+.hint-tag.capture {
+  background: rgba(255, 140, 0, 0.22);
+  color: #ffb703;
+  border: 1px solid rgba(255, 140, 0, 0.45);
+}
+
+.hint-tag.castle {
+  background: rgba(72, 202, 228, 0.2);
+  color: #90e0ef;
+  border: 1px solid rgba(72, 202, 228, 0.45);
+}
+
+.hint-card-description {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #d1cdc2;
+}
+
+.hint-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.hint-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.hint-action-btn.primary {
+  flex: 1 1 0;
+  background: linear-gradient(135deg, rgba(72, 202, 228, 0.32) 0%, rgba(212, 175, 55, 0.32) 100%);
+  border: 1px solid rgba(72, 202, 228, 0.75);
+  color: #e0f7fa;
+  box-shadow: 0 0 12px rgba(72, 202, 228, 0.25);
+}
+
+.hint-action-btn.primary:hover {
+  background: linear-gradient(135deg, rgba(72, 202, 228, 0.5) 0%, rgba(212, 175, 55, 0.5) 100%);
+  border-color: #55eeff;
+  box-shadow: 0 0 18px rgba(72, 202, 228, 0.45);
+  transform: translateY(-1px);
+}
+
+.hint-action-btn.secondary {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--muted);
+}
+
+.hint-action-btn.secondary:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--fg);
+}
+
+/* 2D Board glowing rune overlay on hint squares */
+.b2d-sq.is-hint-from {
+  position: relative;
+  box-shadow: inset 0 0 12px rgba(72, 202, 228, 0.85);
+  outline: 2px solid #48cae4;
+  z-index: 4;
+}
+
+.b2d-sq.is-hint-to {
+  position: relative;
+  box-shadow: inset 0 0 12px rgba(245, 215, 110, 0.95);
+  outline: 2px solid #f5d76e;
+  z-index: 4;
+}
+
+.b2d-rune-sigil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.b2d-rune-sigil.b2d-rune-from .b2d-rune-glyph {
+  font-family: serif;
+  font-size: 1.15rem;
+  font-weight: bold;
+  color: #e0f7fa;
+  text-shadow: 0 0 8px #48cae4;
+  opacity: 0.88;
+  animation: runePulse2D 2s ease-in-out infinite;
+}
+
+.b2d-rune-sigil.b2d-rune-to .b2d-rune-cross {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #f5d76e;
+  box-shadow: 0 0 8px rgba(245, 215, 110, 0.8);
+  animation: runePulse2D 2s ease-in-out infinite;
+}
+
+.b2d-rune-sigil.b2d-rune-to.is-capture .b2d-rune-cross {
+  border-color: #ff3366;
+  box-shadow: 0 0 8px rgba(255, 51, 102, 0.85);
+}
+
+@keyframes runePulse2D {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@media (max-width: 768px) {
+  .gothic-hint-card {
+    top: 58px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+}
+
+/* ============================================================================
+   AI Difficulty Selector Panel
+   ============================================================================ */
+.ai-difficulty-panel {
+  position: fixed;
+  top: 72px;
+  right: 20px;
+  width: 356px;
+  max-width: calc(100vw - 24px);
+  z-index: 27;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, rgba(14, 18, 28, 0.94) 0%, rgba(8, 10, 16, 0.96) 100%);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  border-radius: 14px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.78);
+  opacity: 0;
+  transform: translateY(-10px) scale(0.98);
+  pointer-events: none;
+  transition:
+    transform 0.19s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.16s ease;
+  overflow: hidden;
+}
+
+.ai-difficulty-panel.open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.ai-diff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.22);
+}
+
+.ai-diff-title {
+  font-family: 'Georgia', 'Times New Roman', serif;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--gold-bright);
+  margin: 0;
+}
+
+.ai-diff-sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin: 2px 0 0;
+}
+
+.ai-diff-close {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 11px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.ai-diff-close:hover {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+  background: rgba(212, 175, 55, 0.14);
+}
+
+.ai-diff-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.ai-diff-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 11px;
+  padding: 11px 12px;
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.14s ease;
+}
+
+.ai-diff-option:hover {
+  background: rgba(212, 175, 55, 0.08);
+  border-color: rgba(212, 175, 55, 0.42);
+}
+
+.ai-diff-option.active {
+  background: rgba(212, 175, 55, 0.13);
+  border-color: rgba(245, 215, 110, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(245, 215, 110, 0.25);
+}
+
+.ai-diff-emblem {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(212, 175, 55, 0.6);
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.12) 0%, rgba(8, 10, 16, 0.85) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  font-family: Georgia, serif;
+  flex-shrink: 0;
+}
+
+.ai-diff-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ai-diff-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ai-diff-name {
+  font-family: 'Georgia', 'Times New Roman', serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f6f1e4;
+}
+
+.ai-diff-depth {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(212, 175, 55, 0.12);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-diff-desc {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.ai-diff-heuristic {
+  font-size: 0.68rem;
+  color: rgba(212, 175, 55, 0.84);
+  margin-top: 1px;
+}
+
+.ai-diff-state {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.ai-diff-option.active .ai-diff-state {
+  color: var(--gold-bright);
+}
+
+@media (max-width: 768px) {
+  .ai-difficulty-panel {
+    top: 62px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    z-index: 32;
   }
 }
 

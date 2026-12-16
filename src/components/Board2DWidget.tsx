@@ -42,6 +42,15 @@ export interface Board2DSnapshot {
     san: string;
   } | null;
   inCheckKing: { r: number; c: number; color: PieceColor } | null;
+  activeHint?: {
+    fromR: number;
+    fromC: number;
+    toR: number;
+    toC: number;
+    san: string;
+    isCapture: boolean;
+    runicGlyph: string;
+  } | null;
   gameOver: boolean;
   moveCount: number;
   activeMotion: Board2DActiveMotion | null;
@@ -625,6 +634,14 @@ export default function Board2DWidget({ open, onClose }: Board2DWidgetProps) {
                   snapshot.inCheckKing !== null &&
                   snapshot.inCheckKing.r === r &&
                   snapshot.inCheckKing.c === c;
+                const isHintFrom =
+                  Boolean(snapshot.activeHint) &&
+                  snapshot.activeHint?.fromR === r &&
+                  snapshot.activeHint?.fromC === c;
+                const isHintTo =
+                  Boolean(snapshot.activeHint) &&
+                  snapshot.activeHint?.toR === r &&
+                  snapshot.activeHint?.toC === c;
 
                 const sqName = `${FILES[c]}${RANKS[r]}`;
                 const hideStaticPiece =
@@ -641,6 +658,8 @@ export default function Board2DWidget({ open, onClose }: Board2DWidgetProps) {
                       isLastTo ? 'last-to' : '',
                       isSelected ? 'selected' : '',
                       isCheckSquare ? 'in-check' : '',
+                      isHintFrom ? 'is-hint-from' : '',
+                      isHintTo ? 'is-hint-to' : '',
                     ]
                       .filter(Boolean)
                       .join(' ')}
@@ -664,6 +683,19 @@ export default function Board2DWidget({ open, onClose }: Board2DWidgetProps) {
                         className={`b2d-legal-mark ${legalTarget.capture ? 'is-capture' : ''}`}
                         aria-hidden="true"
                       />
+                    )}
+                    {isHintFrom && (
+                      <span className="b2d-rune-sigil b2d-rune-from" aria-hidden="true">
+                        <span className="b2d-rune-glyph">{snapshot.activeHint?.runicGlyph || 'ᚱ'}</span>
+                      </span>
+                    )}
+                    {isHintTo && (
+                      <span
+                        className={`b2d-rune-sigil b2d-rune-to ${snapshot.activeHint?.isCapture ? 'is-capture' : ''}`}
+                        aria-hidden="true"
+                      >
+                        <span className="b2d-rune-cross" />
+                      </span>
                     )}
                   </button>
                 );

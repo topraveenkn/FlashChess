@@ -1177,6 +1177,7 @@ export function initWizardChess() {
     function applyBoardTheme(themeId, persist = true) {
       const theme = BOARD_THEMES.find((t) => t.id === themeId) || BOARD_THEMES[0];
       currentBoardThemeId = theme.id;
+      stoneAudioEngine.setSurfaceMaterial(theme.id);
 
       const maps = getMarbleMapsForTheme(theme);
 
@@ -3739,7 +3740,7 @@ export function initWizardChess() {
           prevPiecePos.copy(piece.mesh.position);
           const instSpeedNorm = Math.min(1.35, pDelta / Math.max(0.004, dt) / 0.82);
           if (primaryGrind) {
-            primaryGrind.update(instSpeedNorm, stoneAudioEngine.worldXToPan(piece.mesh.position.x));
+            primaryGrind.update(instSpeedNorm, stoneAudioEngine.worldXToPan(piece.mesh.position.x), dt);
           }
           cameraTelemetry.lastSpaceMoveSamples.push({
             t: Number(elapsed.toFixed(3)),
@@ -3787,7 +3788,8 @@ export function initWizardChess() {
               const appSpeed = piece.mesh.position.distanceTo(prevPiecePos) / Math.max(0.004, dt);
               primaryGrind.update(
                 Math.min(1.4, appSpeed / 0.82),
-                stoneAudioEngine.worldXToPan(piece.mesh.position.x)
+                stoneAudioEngine.worldXToPan(piece.mesh.position.x),
+                dt
               );
             }
           } else {
@@ -3953,7 +3955,8 @@ export function initWizardChess() {
             const retSpeed = piece.mesh.position.distanceTo(prevPiecePos) / Math.max(0.004, dt);
             followUpGrind.update(
               Math.min(1.1, retSpeed / 0.65),
-              stoneAudioEngine.worldXToPan(piece.mesh.position.x)
+              stoneAudioEngine.worldXToPan(piece.mesh.position.x),
+              dt
             );
           }
           camera.position.lerpVectors(duelCamClose, savedCamPos, easeRet);
@@ -5272,7 +5275,6 @@ export function initWizardChess() {
       const btnAiMove = document.getElementById('btn-ai-move');
       const btnSideToggle = document.getElementById('btn-side-toggle');
       const roomPill = document.getElementById('room-pill');
-      const capturedTray = document.getElementById('captured-tray');
 
       turnDot.className = 'turn-dot' + (currentTurn === 'b' ? ' black' : '');
 
@@ -5320,11 +5322,6 @@ export function initWizardChess() {
         roomPill.style.display = 'none';
       }
 
-      if (capturedByWhite > 0 || capturedByBlack > 0) {
-        capturedTray.textContent = `Captured — White: ${capturedByWhite} | Black: ${capturedByBlack}`;
-      } else {
-        capturedTray.textContent = '';
-      }
       if (typeof updateScriptBarUI === 'function') updateScriptBarUI();
     }
 

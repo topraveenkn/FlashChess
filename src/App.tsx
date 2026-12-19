@@ -22,6 +22,7 @@ import AIDifficultyPanel, {
 } from './components/AIDifficultyPanel';
 import type { GothicHintData } from './graphics/gothicRuneVisuals';
 import { stoneAudioEngine } from './audio/stoneAudioEngine';
+import CapturedPiecesTray from './components/CapturedPiecesTray';
 
 const BOARD_2D_OPEN_STORAGE_KEY = 'wizard_chess_2d_board_open';
 const CHESS_CLOCK_ENABLED_STORAGE_KEY = 'wizard_chess_clock_enabled';
@@ -681,7 +682,9 @@ export default function App() {
         <div className="hint-pill" id="controls-hint">
           <strong>Controls:</strong> Click Piece to Move &nbsp;•&nbsp; Left-Drag: Orbit &nbsp;•&nbsp; Right-Drag: Pan &nbsp;•&nbsp; Scroll: Zoom &nbsp;•&nbsp; WASD + R/F: Fly Cam &nbsp;•&nbsp; H: Hide UI
         </div>
-        <div className="captured-pill" id="captured-tray"></div>
+        <div className="captured-tray-mount" id="captured-tray">
+          <CapturedPiecesTray activeThemeId={activeBoardTheme} />
+        </div>
       </div>
 
       <div id="checkmate-overlay" role="status" aria-live="polite">

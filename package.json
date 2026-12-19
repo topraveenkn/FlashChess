@@ -3,13 +3,16 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
-    "predev": "[ -d node_modules/.bin ] || bun install || npm install",
+    "predev": "node -e \"process.exit(require('fs').existsSync('node_modules/.bin')?0:1)\" || bun install || npm install",
     "dev": "tsx server.ts",
-    "prebuild": "[ -d node_modules/.bin ] || bun install || npm install",
+    "prebuild": "node -e \"process.exit(require('fs').existsSync('node_modules/.bin')?0:1)\" || bun install || npm install",
     "build": "vite build",
-    "start": "node server.ts",
-    "prelint": "[ -d node_modules/.bin ] || bun install || npm install",
+    "start": "tsx server.ts",
+    "prelint": "node -e \"process.exit(require('fs').existsSync('node_modules/.bin')?0:1)\" || bun install || npm install",
     "lint": "tsc --noEmit",
     "preview": "vite preview"
   },

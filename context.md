@@ -24,6 +24,15 @@
   - `src/styles.css`: layout breakpoints raised to `max-width: 1024px` and `max-height: 560px`. A "Responsive Refinements" section at the end of the file adds compact spacing, safe-area padding and scrollable panels.
   - `src/wizardChessEngine.js`: camera and projection now adapt to the viewport shape. `getResponsiveFraming` gives a zoom below 1 and a pose distance factor from `narrowT` (tall/narrow screens), `wideT` (aspect 1.2 to 1.55, e.g. 4:3 landscape tablets) and `shortT` (short screens). `applyResponsiveProjection` and `fitPosePosition` use these values. Touch taps get 14px of slack.
   - Checked at 1024x768 and 844x390: the board, top bar, Controls sheet and Move History panel fit with no overlap or cut-off.
+- **Deployable on Vercel and Render** (from the GitHub repo `main` branch):
+  - `server/musicHandler.ts`: the `/api/music/generate` logic, moved out of `server.ts` and exported as `handleMusicGenerate(body)`, which returns `{ status, body }`. Both hosts share this one file.
+  - `server.ts`: now a thin Express server. The route calls `handleMusicGenerate`. With `NODE_ENV=production` it serves the built `dist` folder and the SPA fallback; otherwise it uses Vite dev middleware. Port comes from `PORT`, default 3002.
+  - `api/music/generate.ts`: Vercel serverless function for `POST /api/music/generate`. It calls `handleMusicGenerate` and sets `maxDuration: 60`.
+  - `vercel.json`: Vercel settings for a Vite app: build `npm run build`, output `dist`, SPA rewrite to `/index.html`, `/api/*` left to the function.
+  - `render.yaml`: Render Blueprint for a Node web service: Node 22.18.0, `NODE_ENV=production`, build `npm install && npm run build`, start `npm start`, `GEMINI_API_KEY` as a dashboard secret.
+  - `package.json`: `start` is now `tsx server.ts`. Pre-scripts use a cross-platform `node -e` check. Added `engines.node` = `22.x`.
+  - `tsconfig.json`: includes `server` and `api`.
+  - Deploy steps are in `README.md` under "Deploy".
 
 ## Project layout
 - `server.ts` — Express server, Vite dev middleware, `/api/music/generate` endpoint (Gemini Lyria; needs `GEMINI_API_KEY`).
@@ -45,4 +54,6 @@
 - `bun` is not on the system PATH. Use the Freebuff bun binary if bun is needed.
 - This folder is not a git repository.
 - `GEMINI_API_KEY` is optional. The chess game works without it. Music generation needs a valid, billing-enabled key.
-- `vite build` fails on this PC: the optional native module `lightningcss.win32-x64-msvc.node` is missing. This is not caused by app code. The dev server on port 3002 works.
+- `vite build` works on this PC after replacing the `lightningcss-win32-x64-msvc` native file: bun install had copied a truncated copy. Reinstall the package if this happens again.
+- Vercel serverless functions limit the request body to 4.5 MB. Music generation with an attached image larger than that works on Render, not on Vercel.
+- The game's optional multiplayer code calls `/api/rooms/*`, and the screenshot tool calls `/api/upload-screenshot`. These routes are not in `server.ts`, so they are not served by the Express server or the Vercel function. Multiplayer still has its local same-browser fallback.

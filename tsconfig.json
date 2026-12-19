@@ -12,5 +12,5 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "vite.config.ts", "server.ts"]
+  "include": ["src", "server", "api", "vite.config.ts", "server.ts"]
 }

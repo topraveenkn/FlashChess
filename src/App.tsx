@@ -25,15 +25,18 @@ import { stoneAudioEngine } from './audio/stoneAudioEngine';
 
 const BOARD_2D_OPEN_STORAGE_KEY = 'wizard_chess_2d_board_open';
 const CHESS_CLOCK_ENABLED_STORAGE_KEY = 'wizard_chess_clock_enabled';
+const COMPACT_MAX_WIDTH = 1024;
+const COMPACT_MAX_HEIGHT = 560;
+const isCompactViewport = () =>
+  typeof window !== 'undefined' &&
+  (window.innerWidth <= COMPACT_MAX_WIDTH || window.innerHeight <= COMPACT_MAX_HEIGHT);
 
 export default function App() {
   const initializedRef = useRef(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [musicStudioOpen, setMusicStudioOpen] = useState(false);
   const [musicPlaying, setMusicPlaying] = useState(false);
-  const [moveHistoryOpen, setMoveHistoryOpen] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
-  );
+  const [moveHistoryOpen, setMoveHistoryOpen] = useState(() => !isCompactViewport());
   const [moveCount, setMoveCount] = useState(0);
   const [boardThemeOpen, setBoardThemeOpen] = useState(false);
   const [activeBoardTheme, setActiveBoardTheme] = useState<BoardThemeId>(() =>
@@ -51,7 +54,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-    return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+    return !isCompactViewport();
   });
   const [clockEnabled, setClockEnabled] = useState<boolean>(() => {
     try {
@@ -167,7 +170,7 @@ export default function App() {
       }
     };
     const handleResize = () => {
-      if (window.innerWidth > 768) {
+      if (!isCompactViewport()) {
         setMobileSheetOpen(false);
       }
     };

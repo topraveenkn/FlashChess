@@ -113,8 +113,43 @@ export function initWizardChess() {
       scene.environmentIntensity = 0.24;
     }
 
-    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.22, 65);
-    camera.position.set(0, 2.22, 2.72);
+    const BASE_CAMERA_FOV = 40;
+    const camera = new THREE.PerspectiveCamera(BASE_CAMERA_FOV, window.innerWidth / window.innerHeight, 0.22, 65);
+
+    // Responsive framing for narrow (portrait / square) and short (landscape phone) viewports.
+    // Widens the view with camera zoom < 1 and moves camera poses farther from their look-at
+    // point, so the whole chessboard stays in frame on tablets and phones.
+    function getResponsiveFraming() {
+      const vw = Math.max(1, window.innerWidth);
+      const vh = Math.max(1, window.innerHeight);
+      const aspect = vw / vh;
+      const narrowT = Math.max(0, Math.min(1, (1.2 - aspect) / (1.2 - 0.45)));
+      // 4:3 / 5:4 tablet landscape: pull the camera back so the full board fits.
+      const wideT = aspect > 1.2 ? Math.max(0, Math.min(1, (1.55 - aspect) / (1.55 - 1.2))) : 0;
+      const shortT = Math.max(0, Math.min(1, (560 - vh) / 300));
+      const zoom = 1 - 0.38 * narrowT - 0.13 * wideT;
+      const poseFactor = 1 + 1.15 * narrowT + 0.63 * wideT + 0.25 * shortT;
+      return { zoom, poseFactor };
+    }
+
+    function applyResponsiveProjection() {
+      const { zoom } = getResponsiveFraming();
+      camera.zoom = zoom;
+      camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
+      camera.updateProjectionMatrix();
+    }
+
+    function fitPosePosition(pos, lookAt) {
+      const { poseFactor } = getResponsiveFraming();
+      if (poseFactor === 1) return pos.clone();
+      return pos.clone().sub(lookAt).multiplyScalar(poseFactor).add(lookAt);
+    }
+
+    applyResponsiveProjection();
+    const initialCameraTarget = new THREE.Vector3(0, 0.85, -0.15);
+    camera.position.copy(
+      fitPosePosition(new THREE.Vector3(0, 2.22, 2.72), initialCameraTarget)
+    );
 
     const orbitControls = new OrbitControls(camera, renderer.domElement);
     orbitControls.enableDamping = true;
@@ -2210,8 +2245,8 @@ export function initWizardChess() {
 
     function smoothCameraTo(targetPos, targetLookAt, duration = 0.75) {
       flushOrbitControlsDamping();
-      const clampedPos = targetPos.clone();
       const clampedLook = targetLookAt.clone();
+      const clampedPos = fitPosePosition(targetPos, clampedLook);
       enforceCathedralBoundsAndSolidColumns(clampedPos, clampedPos, clampedLook);
       activeCamTransition = {
         startPos: camera.position.clone(),
@@ -2231,7 +2266,7 @@ export function initWizardChess() {
       const desiredTarget = new THREE.Vector3(0, 0.85, zSign * -0.15);
       if (immediate) {
         activeCamTransition = null;
-        camera.position.copy(desiredPos);
+        camera.position.copy(fitPosePosition(desiredPos, desiredTarget));
         orbitControls.target.copy(desiredTarget);
         flushOrbitControlsDamping();
       } else {
@@ -5306,7 +5341,8 @@ export function initWizardChess() {
 
     renderer.domElement.addEventListener('pointerup', (e) => {
       const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (moveDist > 6) return;
+      const tapSlack = e.pointerType === 'touch' ? 14 : 6;
+      if (moveDist > tapSlack) return;
       if (isAnimatingMove || gameOver) return;
 
       // Enforce turn ownership in Multiplayer, and in Single Player only block while AI auto-move timer is actively pending
@@ -6636,8 +6672,7 @@ export function initWizardChess() {
     }
 
     window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
+      applyResponsiveProjection();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 

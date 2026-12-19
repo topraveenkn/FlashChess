@@ -20,6 +20,7 @@
 html, body, #root {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
@@ -31,6 +32,7 @@ html, body, #root {
   inset: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   z-index: 1;
 }
 
@@ -526,7 +528,7 @@ body.cinematic-ui-hidden .board-2d-widget {
 }
 
 /* Mobile Responsive View Optimization */
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   #hud-top {
     top: 12px;
     left: 12px;
@@ -1391,7 +1393,7 @@ body.cinematic-ui-hidden .board-2d-widget {
   user-select: text;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   .music-studio-drawer {
     top: 62px;
     right: 12px;
@@ -1691,7 +1693,7 @@ body.cinematic-ui-hidden .board-2d-widget {
   cursor: default;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   .move-history-panel {
     top: 62px;
     left: 12px;
@@ -1877,7 +1879,7 @@ body.cinematic-ui-hidden .board-2d-widget {
   color: var(--gold-bright);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   .board-theme-panel {
     top: 62px;
     left: 12px;
@@ -2052,7 +2054,7 @@ body.cinematic-ui-hidden .board-2d-widget {
   color: var(--gold-bright);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   .lighting-preset-panel {
     top: 62px;
     left: 12px;
@@ -2385,7 +2387,7 @@ body.cinematic-ui-hidden .board-2d-widget {
   filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   .board-2d-widget {
     width: 262px;
     z-index: 26;
@@ -2752,7 +2754,7 @@ body.cinematic-ui-hidden .board-2d-widget {
   color: #ff9aa2;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   .gclock-bar {
     position: fixed;
     top: 58px;
@@ -3085,7 +3087,7 @@ body.cinematic-ui-hidden .board-2d-widget {
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   .gothic-hint-card {
     top: 58px;
     left: 12px;
@@ -3281,7 +3283,7 @@ body.cinematic-ui-hidden .board-2d-widget {
   color: var(--gold-bright);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px), (max-height: 560px) {
   .ai-difficulty-panel {
     top: 62px;
     left: 12px;
@@ -3291,6 +3293,220 @@ body.cinematic-ui-hidden .board-2d-widget {
     z-index: 32;
   }
 }
+
+/* ============================================================================
+   Responsive Refinements: laptops, tablets, phones, landscape phones
+   ============================================================================ */
+
+/* Laptop / small desktop (1025px-1440px wide): tighter HUD so controls use fewer rows */
+@media (min-width: 1025px) and (max-width: 1440px) and (min-height: 561px) {
+  #hud-top {
+    top: 12px;
+    left: 14px;
+    right: 14px;
+    gap: 8px;
+  }
+
+  #hud-left {
+    flex-wrap: nowrap;
+  }
+
+  .brand-pill {
+    padding: 6px 12px;
+  }
+
+  .brand-title {
+    font-size: 0.84rem;
+  }
+
+  .status-pill {
+    padding: 6px 12px;
+    font-size: 0.8rem;
+    gap: 8px;
+  }
+
+  .mode-badge {
+    display: none;
+  }
+
+  .hud-group {
+    gap: 7px;
+  }
+
+  .hud-btn {
+    padding: 6px 11px;
+    font-size: 0.75rem;
+  }
+
+  #hud-right {
+    justify-content: flex-end;
+  }
+
+  .hint-pill {
+    font-size: 0.7rem;
+    padding: 6px 12px;
+  }
+}
+
+/* Compact layout (tablets and landscape phones) refinements */
+@media (max-width: 1024px), (max-height: 560px) {
+  #hud-top {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+
+  /* Center the bottom sheet and cap its width on wide tablets */
+  #hud-right {
+    left: 50%;
+    right: auto;
+    width: min(100vw, 780px);
+    transform: translate(-50%, 105%);
+    max-height: 82vh;
+    max-height: 82dvh;
+  }
+
+  #hud-right.mobile-sheet-open {
+    transform: translate(-50%, 0);
+  }
+
+  .board-theme-panel,
+  .lighting-preset-panel,
+  .ai-difficulty-panel {
+    max-height: calc(100dvh - 78px);
+    overflow-y: auto;
+  }
+
+  .move-history-panel {
+    max-height: min(55vh, calc(100dvh - 78px));
+  }
+
+  .gothic-hint-card {
+    max-height: calc(100dvh - 78px);
+    overflow-y: auto;
+  }
+}
+
+/* Wide compact screens (tablets, landscape phones): 4-column sheet grid instead of 6 */
+@media (max-width: 1024px) and (min-width: 700px), (max-height: 560px) and (min-width: 700px) {
+  #hud-right {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-height: 88vh;
+    max-height: 88dvh;
+  }
+
+  #hud-right .mobile-sheet-handle-wrap,
+  #hud-right .mobile-sheet-header,
+  #hud-right .mobile-sheet-section-label,
+  #hud-right .mobile-sheet-hint {
+    grid-column: span 4;
+  }
+
+  #hud-right .hud-btn {
+    grid-column: span 2;
+  }
+}
+
+/* Landscape phones (wide and short): move top elements closer to the edges */
+@media (max-height: 560px) and (min-width: 600px) {
+  #hud-top {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+  }
+
+  .gclock-bar {
+    top: 48px;
+  }
+
+  .board-theme-panel,
+  .lighting-preset-panel,
+  .ai-difficulty-panel,
+  .music-studio-drawer,
+  .move-history-panel,
+  .gothic-hint-card {
+    top: 52px;
+  }
+
+  .music-studio-drawer {
+    bottom: 8px;
+  }
+
+  .board-2d-widget {
+    width: 224px;
+  }
+
+  .board-2d-widget.is-compact {
+    width: 192px;
+  }
+
+  #hud-right {
+    max-height: 92vh;
+    max-height: 92dvh;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #checkmate-overlay {
+    padding-top: 10px;
+  }
+
+  .checkmate-banner {
+    padding: 12px 22px 12px;
+  }
+
+  .checkmate-crown {
+    display: none;
+  }
+
+  .checkmate-title {
+    font-size: 1.45rem;
+  }
+
+  .checkmate-subtitle {
+    margin-bottom: 8px;
+  }
+}
+
+/* Very small phones (320px-360px wide) */
+@media (max-width: 360px) {
+  #hud-top {
+    left: 8px;
+    right: 8px;
+    gap: 6px;
+  }
+
+  .brand-pill {
+    padding: 5px 8px;
+    min-height: 34px;
+  }
+
+  .brand-title {
+    font-size: 0.62rem;
+    letter-spacing: 0.03em;
+  }
+
+  .status-pill {
+    padding: 5px 8px;
+    min-height: 34px;
+    font-size: 0.68rem;
+    gap: 5px;
+  }
+
+  .turn-dot {
+    width: 8px;
+    height: 8px;
+  }
+
+  .mobile-controls-trigger {
+    padding: 5px 10px;
+    font-size: 0.7rem;
+    min-height: 34px;
+  }
+
+  #hud-right {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
 
 
 

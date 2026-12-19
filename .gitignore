@@ -1,0 +1,14 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local secrets and environment files
+.env
+.env.local
+.env.*.local
+Github PAT.txt
+
+# Local tool folders and logs
+.freebuff/
+.aistudio/
+*.log
